@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * Règles et calcul d'échéance des plans d'entretien.
- *
+ * <p>
  * Échéance :
  *  - EN RETARD si la date du jour est après la date d'échéance, ou si le kilométrage actuel a atteint
  *    le kilométrage d'échéance ;
@@ -75,7 +75,7 @@ public final class MaintenancePlanRules {
      * Plan complété par l'historique : la dernière réalisation retenue est la plus récente entre la référence
      * saisie dans le plan ({@code lastDoneDate}/{@code lastDoneKm}, ex. dernier entretien connu avant FMS)
      * et les interventions NON ANNULÉES du même type sur le même véhicule.
-     *
+     * <p>
      * Rien n'est recopié dans le plan : annuler une intervention erronée recalcule l'échéance d'elle-même.
      */
     public static MaintenancePlan withHistory(MaintenancePlan p, List<MaintenanceEvent> events) {
@@ -95,6 +95,19 @@ public final class MaintenancePlanRules {
         }
         Long doneKm = latest.mileage() != null ? latest.mileage() : p.lastDoneKm();
         return p.withLastDone(latest.date(), doneKm);
+    }
+
+    /**
+     * Comme {@link #withHistory(MaintenancePlan, List)} ; si ni le plan ni l'historique ne donnent de dernière
+     * réalisation, le cycle part de la mise en service du véhicule (un véhicule neuf n'a pas d'entretien antérieur).
+     * Sans mise en service non plus, l'échéance reste inconnue (état « non démarré », signalé).
+     */
+    public static MaintenancePlan withHistory(MaintenancePlan p, List<MaintenanceEvent> events, LocalDate serviceDate) {
+        MaintenancePlan e = withHistory(p, events);
+        if (e.lastDoneDate() == null && serviceDate != null) {
+            return e.withLastDone(serviceDate, e.lastDoneKm());
+        }
+        return e;
     }
 
     private static long km(MaintenanceEvent e) {

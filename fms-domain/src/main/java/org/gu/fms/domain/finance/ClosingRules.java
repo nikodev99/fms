@@ -17,6 +17,7 @@ public final class ClosingRules {
     }
 
     /**
+     * @param date        dernier jour de la période clôturée
      * @param actual      solde réellement compté ou relevé
      * @param explanation obligatoire dès qu'il y a un écart
      */

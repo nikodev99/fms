@@ -5,6 +5,7 @@ import jakarta.inject.Singleton;
 import org.gu.fms.desktop.features.driver.AssignmentRepository;
 import org.gu.fms.desktop.features.driver.DriverRepository;
 import org.gu.fms.desktop.features.finance.Ledger;
+import org.gu.fms.desktop.features.settings.OperationsService;
 import org.gu.fms.desktop.features.vehicle.VehicleRepository;
 import org.gu.fms.desktop.platform.audit.AuditLog;
 import org.gu.fms.desktop.platform.db.TransactionManager;
@@ -27,8 +28,9 @@ import java.util.stream.Collectors;
 
 /**
  * Point journalier (instructions §4.3) : pour chaque chauffeur concerné ce jour-là (affectation active ou versement
- * reçu), attendu et reçu sont figés et l'écart est porté à son compte. Un jour de repos de la flotte, rien n'est
- * attendu.
+ * reçu), attendu et reçu sont figés et l'écart est porté à son compte. Rien n'est attendu un jour de repos de la
+ * flotte, avant la date de démarrage de l'application, ni d'un véhicule avant sa mise en service (ou sans date de
+ * mise en service : rien n'est déduit).
  * La validation ne traite que les chauffeurs pas encore pointés : un chauffeur qui verse après coup peut être
  * pointé ensuite sans toucher aux autres.
  */
@@ -50,12 +52,15 @@ public final class DailyPointService {
     private final AppSettings settings;
     private final Formats formats;
     private final CollectionPolicyService policy;
+    private final OperationsService operations;
 
     @Inject
     public DailyPointService(DailyPointRepository points, CollectionRepository collections,
                              AssignmentRepository assignments, DriverRepository drivers, VehicleRepository vehicles,
                              DriverLedgerService driverLedger, Ledger ledger, TransactionManager tx, AuditLog audit,
-                             Clock clock, AppSettings settings, Formats formats, CollectionPolicyService policy) {
+                             Clock clock, AppSettings settings, Formats formats, CollectionPolicyService policy,
+                             OperationsService operations) {
+        this.operations = operations;
         this.points = points;
         this.collections = collections;
         this.assignments = assignments;
@@ -76,8 +81,13 @@ public final class DailyPointService {
         Money zero = Money.zero(settings.currency());
         Map<Long, Long> expected = new LinkedHashMap<>();
         Map<Long, Long> vehicleOf = new LinkedHashMap<>();
+        Map<Long, Vehicle> vehicleById = vehicles.findAll().stream()
+                .collect(Collectors.toMap(Vehicle::id, Function.identity()));
+        boolean covered = operations.load().covers(day);
         for (DriverAssignment a : assignments.findActiveOn(day)) {
-            expected.merge(a.driverId(), a.expectedMinor(), Long::sum);
+            Vehicle assigned = vehicleById.get(a.vehicleId());
+            boolean due = covered && assigned != null && assigned.inServiceOn(day);
+            expected.merge(a.driverId(), due ? a.expectedMinor() : 0L, Long::sum);
             if (a.role() == AssignmentRole.PRIMARY || !vehicleOf.containsKey(a.driverId())) {
                 vehicleOf.put(a.driverId(), a.vehicleId());
             }
@@ -90,8 +100,6 @@ public final class DailyPointService {
         collections.firstVehicleByDriver(day).forEach(vehicleOf::putIfAbsent);
         Map<Long, DailyPoint> done = points.findForDate(day).stream()
                 .collect(Collectors.toMap(DailyPoint::driverId, Function.identity()));
-        Map<Long, Vehicle> vehicleById = vehicles.findAll().stream()
-                .collect(Collectors.toMap(Vehicle::id, Function.identity()));
 
         Set<Long> driverIds = new LinkedHashSet<>();
         expected.forEach((driver, amount) -> {

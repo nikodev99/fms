@@ -18,6 +18,7 @@ import org.gu.fms.desktop.platform.ui.table.DataTable;
 import org.gu.fms.domain.fleet.FleetPreferences;
 import org.gu.fms.domain.maintenance.*;
 import org.gu.fms.domain.vehicle.Vehicle;
+import org.gu.fms.domain.vehicle.Vehicle.VehicleStatus;
 
 import java.time.Clock;
 import java.time.LocalDate;
@@ -76,8 +77,8 @@ public final class MaintenancePlansScreen extends CrudScreen<MaintenancePlan> {
         Map<Long, MaintenancePlan> eff = new HashMap<>();
         Map<Long, DueStatus> status = new HashMap<>();
         for (MaintenancePlan plan : service.findAll()) {
-            MaintenancePlan e = MaintenancePlanRules.withHistory(plan, history);
             Vehicle vehicle = vById.get(plan.vehicleId());
+            MaintenancePlan e = MaintenancePlanRules.withHistory(plan, history, vehicle == null ? null : vehicle.serviceDate());
             eff.put(plan.id(), e);
             status.put(plan.id(), MaintenancePlanRules.status(e, today(),
                     vehicle == null ? null : vehicle.currentMileage(), p.maintenanceAlertDays(), p.maintenanceAlertKm()));
@@ -229,8 +230,8 @@ public final class MaintenancePlansScreen extends CrudScreen<MaintenancePlan> {
             Long currentVehicle = existing == null ? null : existing.vehicleId();
             Long currentType = existing == null ? null : existing.typeId();
             vehicle = form.choice("vehicleId", messages.get("plan.vehicle"),
-                    Choices.activePlus(vehicles, v -> v.status() != Vehicle.VehicleStatus.SOLD
-                            && v.status() != Vehicle.VehicleStatus.INACTIVE, Vehicle::id, currentVehicle),
+                    Choices.activePlus(vehicles, v -> v.status() != VehicleStatus.SOLD
+                            && v.status() != VehicleStatus.INACTIVE, Vehicle::id, currentVehicle),
                     v -> v.registration() + " — " + v.make() + " " + v.model()).required();
             type = form.choice("typeId", messages.get("plan.type"),
                     Choices.activePlus(types, MaintenanceType::active, MaintenanceType::id, currentType),

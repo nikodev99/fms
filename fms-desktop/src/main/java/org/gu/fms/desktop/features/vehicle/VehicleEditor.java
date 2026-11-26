@@ -7,8 +7,10 @@ import org.gu.fms.desktop.platform.i18n.Messages;
 import org.gu.fms.desktop.platform.ui.crud.EntityEditor;
 import org.gu.fms.desktop.platform.ui.form.*;
 import org.gu.fms.domain.document.DocumentType;
+import org.gu.fms.domain.document.DocumentType.DocumentSubject;
 import org.gu.fms.domain.money.Money;
 import org.gu.fms.domain.vehicle.Vehicle;
+import org.gu.fms.domain.vehicle.Vehicle.VehicleStatus;
 import org.gu.fms.domain.vehicle.Vehicle.AcquisitionMethod;
 import org.gu.fms.domain.vehicle.VehicleCategory;
 import org.gu.fms.domain.vehicle.VehicleRules;
@@ -32,8 +34,9 @@ final class VehicleEditor implements EntityEditor<Vehicle> {
     private final ChoiceInput<VehicleCategory> category;
     private final TextInput make;
     private final TextInput model;
-    private final ChoiceInput<Vehicle.VehicleStatus> status;
+    private final ChoiceInput<VehicleStatus> status;
     private final DateInput acquisitionDate;
+    private final DateInput serviceDate;
     private final ChoiceInput<AcquisitionMethod> acquisitionMethod;
     private final MoneyInput purchasePrice;
     private final NumberInput currentMileage;
@@ -70,11 +73,13 @@ final class VehicleEditor implements EntityEditor<Vehicle> {
                 VehicleCategory::name).required();
         make = form.text("make", messages.get("vehicle.make")).required().maxLength(VehicleRules.MAKE_MAX);
         model = form.text("model", messages.get("vehicle.model")).required().maxLength(VehicleRules.MODEL_MAX);
-        status = form.choice("status", messages.get("vehicle.status"), Vehicle.VehicleStatus.class).required();
+        status = form.choice("status", messages.get("vehicle.status"), VehicleStatus.class).required();
 
         form.section(messages.get("vehicle.section.acquisition"));
         acquisitionDate = form.date("acquisitionDate", messages.get("vehicle.acquisitionDate"))
                 .rule(Rules.notAfter(today));
+        serviceDate = form.date("serviceDate", messages.get("vehicle.serviceDate")).required()
+                .help(messages.get("vehicle.serviceDate.help"));
         acquisitionMethod = form.choice("acquisitionMethod", messages.get("vehicle.acquisitionMethod"),
                 AcquisitionMethod.class).allowEmpty();
         purchasePrice = form.money("purchasePrice", messages.get("vehicle.purchasePrice"));
@@ -86,14 +91,14 @@ final class VehicleEditor implements EntityEditor<Vehicle> {
                 .help(messages.get("vehicle.repairThreshold.help"));
         notes = form.textArea("notes", messages.get("vehicle.notes")).maxLength(VehicleRules.NOTES_MAX);
         drafts = existing == null
-                ? DocumentDrafts.addTo(form, messages, DocumentType.DocumentSubject.VEHICLE, documentTypes) : null;
+                ? DocumentDrafts.addTo(form, messages, DocumentSubject.VEHICLE, documentTypes) : null;
 
         load(existing);
     }
 
     private void load(Vehicle v) {
         if (v == null) {
-            status.setValue(Vehicle.VehicleStatus.ACTIVE);
+            status.setValue(VehicleStatus.ACTIVE);
             categories.stream().filter(VehicleCategory::active).findFirst().ifPresent(category::setValue);
             repairThreshold.setValue(defaultThreshold);
             return;
@@ -104,6 +109,7 @@ final class VehicleEditor implements EntityEditor<Vehicle> {
         model.setValue(v.model());
         status.setValue(v.status());
         acquisitionDate.setValue(v.acquisitionDate());
+        serviceDate.setValue(v.serviceDate());
         acquisitionMethod.setValue(v.acquisitionMethod());
         purchasePrice.setValue(v.purchasePrice());
         currentMileage.setValue(v.currentMileage());
@@ -149,6 +155,7 @@ final class VehicleEditor implements EntityEditor<Vehicle> {
                 category.getValue() == null ? null : category.getValue().id(),
                 status.getValue(),
                 acquisitionDate.getValue(),
+                serviceDate.getValue(),
                 acquisitionMethod.getValue(),
                 purchasePrice.getValue(),
                 currentMileage.getValue(),

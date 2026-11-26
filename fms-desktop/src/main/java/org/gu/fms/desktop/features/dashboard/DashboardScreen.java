@@ -33,6 +33,7 @@ import org.gu.fms.desktop.platform.ui.table.Tables;
 import org.gu.fms.desktop.platform.ui.task.UiTasks;
 import org.gu.fms.domain.collection.CollectionCalendar;
 import org.gu.fms.domain.collection.CollectionPolicy;
+import org.gu.fms.domain.common.Percent;
 import org.gu.fms.domain.driver.Driver;
 import org.gu.fms.domain.finance.FinancialAccount;
 import org.gu.fms.domain.finance.FinancialTransaction;
@@ -66,6 +67,9 @@ public final class DashboardScreen implements Screen {
     private final DriverRepository drivers;
     private final Navigator navigator;
     private final UiTasks tasks;
+    /** Transactions affichées : les plus récentes de la période ; le reste est dans le module Transactions. */
+    private static final int RECENT = 10;
+
     private final Tables tables;
     private final Messages messages;
     private final Formats formats;
@@ -186,15 +190,15 @@ public final class DashboardScreen implements Screen {
                 name(lookup.vehicles().get(t.vehicleId()), Vehicle::registration),
                 name(lookup.drivers().get(t.driverId()), Driver::displayName), t.label() == null ? "" : t.label()));
         table.onOpen(t -> navigator.navigate(AppRoutes.TRANSACTIONS));
-        table.setPrefHeight(380);
-        table.setMinHeight(260);
-        TextField search = new TextField();
-        search.setPromptText(messages.get("common.search"));
-        search.textProperty().bindBidirectional(table.searchTextProperty());
+        table.setPrefHeight(RECENT * 34 + 44);
+        table.setMinHeight(200);
+        Button all = new Button(messages.get("dashboard.transactions.all"), new FmsIcon(AppIcon.TRANSACTIONS, 16));
+        all.getStyleClass().add("secondary");
+        all.setOnAction(e -> navigator.navigate(AppRoutes.TRANSACTIONS));
         tableTitle.getStyleClass().add("panel-title");
         Region g2 = new Region();
         HBox.setHgrow(g2, Priority.ALWAYS);
-        HBox tableHeader = new HBox(8, new FmsIcon(AppIcon.TRANSACTIONS, 16), tableTitle, g2, search);
+        HBox tableHeader = new HBox(8, new FmsIcon(AppIcon.TRANSACTIONS, 16), tableTitle, g2, all);
         tableHeader.getStyleClass().add("panel-header");
         VBox tablePanel = new VBox(tableHeader, table);
         tablePanel.getStyleClass().add("panel");
@@ -303,14 +307,18 @@ public final class DashboardScreen implements Screen {
                 Tone.INFO);
         kCharges.set(money(r.charges()), messages.get("dashboard.kpi.charges.caption", money(r.payrollCost())),
                 Tone.WARNING);
-        kResult.set(money(r.result()), messages.get("dashboard.kpi.result.caption", money(r.totalRevenue())),
+        String margin = r.totalRevenue() == 0 ? "—"
+                : formats.percent(Percent.ofBasisPoints(
+                Math.round(r.result() * 10_000.0 / r.totalRevenue())));
+        kResult.set(money(r.result()), messages.get("dashboard.kpi.result.caption", money(r.totalRevenue()), margin),
                 r.result() < 0 ? Tone.DANGER : Tone.SUCCESS);
         kCash.set(money(d.consolidatedCash()), messages.get("dashboard.kpi.cash.caption", d.countedAccounts()),
                 d.consolidatedCash() < 0 ? Tone.DANGER : Tone.NEUTRAL);
         kVehicles.set(Integer.toString(d.vehiclesInService()),
                 messages.get("dashboard.kpi.vehicles.caption", d.vehiclesBroken(), d.vehiclesTotal()),
                 d.vehiclesBroken() > 0 ? Tone.WARNING : Tone.NEUTRAL);
-        kDrivers.set(Integer.toString(d.activeDrivers()), null, Tone.NEUTRAL);
+        kDrivers.set(Integer.toString(d.activeDrivers()),
+                messages.get("dashboard.kpi.drivers.caption", d.assignedDrivers()), Tone.NEUTRAL);
         Tone rateTone = c.rateBp() == null ? Tone.NEUTRAL : c.rateBp() >= p.objective().basisPoints() ? Tone.SUCCESS
                 : c.rateBp() >= p.redThreshold().basisPoints() ? Tone.WARNING : Tone.DANGER;
         kRate.set(rate(c.rateBp()), messages.get("dashboard.kpi.rate.caption", formats.percent(p.objective())), rateTone);
@@ -318,9 +326,12 @@ public final class DashboardScreen implements Screen {
                 c.missing() > 0 ? Tone.DANGER : Tone.SUCCESS);
 
         fillCharts(d.months());
-        table.setItems(d.transactions());
-        tableTitle.setText(messages.get("dashboard.transactions", d.transactions().size(),
-                formats.date(d.from()), formats.date(d.to())));
+        List<FinancialTransaction> all = d.transactions();
+        table.setItems(all.size() > RECENT ? all.subList(0, RECENT) : all);
+        tableTitle.setText(all.size() > RECENT
+                ? messages.get("dashboard.transactions.recent", RECENT, all.size(), formats.date(d.from()),
+                formats.date(d.to()))
+                : messages.get("dashboard.transactions", all.size(), formats.date(d.from()), formats.date(d.to())));
     }
 
     private void fillCharts(List<DashboardService.MonthPoint> months) {

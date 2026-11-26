@@ -138,15 +138,20 @@ public final class TransactionRepository extends JdbcRepository<FinancialTransac
 
     /** Chiffres d'une journée pour un compte (virements séparés). */
     public ClosingFigures figures(long accountId, LocalDate day, Money openingBalanceOfAccount) {
-        long before = signedTotal(accountId, day.minusDays(1));
+        return figures(accountId, day, day, openingBalanceOfAccount);
+    }
+
+    /** Chiffres d'une période [from, to] pour un compte (virements séparés). */
+    public ClosingFigures figures(long accountId, LocalDate from, LocalDate to, Money openingBalanceOfAccount) {
+        long before = signedTotal(accountId, from.minusDays(1));
         long[] sums = jdbc.queryOne("SELECT"
                         + " COALESCE(SUM(CASE WHEN nature <> 'TRANSFER' AND direction = 'INFLOW' THEN amount END), 0) AS inflow,"
                         + " COALESCE(SUM(CASE WHEN nature <> 'TRANSFER' AND direction = 'OUTFLOW' THEN amount END), 0) AS outflow,"
                         + " COALESCE(SUM(CASE WHEN nature = 'TRANSFER' AND direction = 'INFLOW' THEN amount END), 0) AS tin,"
                         + " COALESCE(SUM(CASE WHEN nature = 'TRANSFER' AND direction = 'OUTFLOW' THEN amount END), 0) AS tout"
-                        + " FROM financial_transaction WHERE account_id = ? AND tx_date = ?",
+                        + " FROM financial_transaction WHERE account_id = ? AND tx_date BETWEEN ? AND ?",
                 row -> new long[] {row.longValue("inflow"), row.longValue("outflow"), row.longValue("tin"),
-                        row.longValue("tout")}, accountId, day).orElseThrow();
+                        row.longValue("tout")}, accountId, from, to).orElseThrow();
         var currency = settings.currency();
         return new ClosingFigures(openingBalanceOfAccount.plus(Money.of(before, currency)), Money.of(sums[0], currency),
                 Money.of(sums[1], currency), Money.of(sums[2], currency), Money.of(sums[3], currency));

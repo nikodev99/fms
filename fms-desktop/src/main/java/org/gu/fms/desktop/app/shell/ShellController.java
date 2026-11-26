@@ -37,15 +37,12 @@ import org.gu.fms.desktop.platform.ui.theme.ThemeMode;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * Coque de l'application : menu latéral (généré depuis {@link RouteRegistry}), barre supérieure,
  * zone de contenu et barre d'état.
- *
+ * <p>
  * Menu latéral réductible :
  *  - bouton ☰ de la barre supérieure : déplié (icônes + libellés) ↔ réduit (icônes seules, info-bulles) ;
  *  - automatique : sous {@value #NARROW_WIDTH} px de largeur de fenêtre le menu se réduit, au-dessus il se déplie
@@ -131,8 +128,12 @@ public final class ShellController {
         showUser(session.currentUser());
         session.currentUserProperty().addListener((obs, o, user) -> {
             showUser(user);
-            buildNavigation();
-            applyCollapsed(collapsed, false);
+            boolean sameAccess = o != null && user != null && Objects.equals(o.id(), user.id())
+                    && o.role() == user.role() && o.modules().equals(user.modules());
+            if (!sameAccess) {                      // nom seul modifié : le menu reste tel quel
+                buildNavigation();
+                applyCollapsed(collapsed, false);
+            }
         });
         settingsButton.setOnAction(e -> navigator.navigate(AppRoutes.SETTINGS));
         changePasswordItem.setOnAction(e -> sessionFlow.changePassword());

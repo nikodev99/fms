@@ -7,5 +7,9 @@ public enum LedgerSource {
     ADVANCE,
     ADVANCE_REPAYMENT,
     PAYROLL,
-    MANUAL
+    MANUAL,
+    /** Reprise d'ouverture (source_id = reprise). */
+    OPENING,
+    /** Caution imputée sur la dette (source_id = mouvement de caution). */
+    DEPOSIT
 }

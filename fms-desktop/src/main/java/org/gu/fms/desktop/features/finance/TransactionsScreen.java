@@ -24,12 +24,14 @@ import org.gu.fms.domain.driver.Driver;
 import org.gu.fms.domain.finance.*;
 import org.gu.fms.domain.money.Money;
 import org.gu.fms.domain.vehicle.Vehicle;
+import org.gu.fms.domain.vehicle.Vehicle.VehicleStatus;
 
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -197,6 +199,18 @@ public final class TransactionsScreen extends CrudScreen<FinancialTransaction> {
                 : messages.get("transactions.countFiltered", visible, total);
     }
 
+    /** Une transaction validée ne se modifie plus (contre-passation seulement) : confirmation. */
+    @Override
+    protected CompletableFuture<Boolean> beforeSave(FinancialTransaction t, boolean creating) {
+        if (!creating) {
+            return CompletableFuture.completedFuture(true);
+        }
+        return ui.dialogs().confirm(messages.get("confirm.important.title"), messages.get(
+                        t.direction() == TransactionDirection.INFLOW ? "transaction.confirm.in" : "transaction.confirm.out",
+                        ui.formats().money(t.amount()), account(t.accountId()), ui.formats().date(t.date())),
+                messages.get("action.confirm"), Tone.WARNING);
+    }
+
     @Override
     protected String createLabel() {
         return messages.get("transaction.create");
@@ -301,8 +315,8 @@ public final class TransactionsScreen extends CrudScreen<FinancialTransaction> {
                     .rule(Rules.that(Money::isPositive, "validation.positive"));
             form.section(messages.get("transaction.section.links"));
             vehicle = form.choice("vehicleId", messages.get("transaction.vehicle"),
-                    vehicleById.values().stream().filter(v -> v.status() != Vehicle.VehicleStatus.SOLD
-                            && v.status() != Vehicle.VehicleStatus.INACTIVE).toList(),
+                    vehicleById.values().stream().filter(v -> v.status() != VehicleStatus.SOLD
+                            && v.status() != VehicleStatus.INACTIVE).toList(),
                     v -> v.registration() + " — " + v.make() + " " + v.model()).allowEmpty();
             vehicle.help(messages.get("transaction.vehicle.help"));
             driver = form.choice("driverId", messages.get("transaction.driver"),
@@ -315,7 +329,7 @@ public final class TransactionsScreen extends CrudScreen<FinancialTransaction> {
                     c != null && c.requiresVehicle() ? "transaction.vehicle.required.help" : "transaction.vehicle.help")));
             direction.setValue(TransactionDirection.OUTFLOW);
             date.setValue(today);
-            accountById.values().stream().filter(a -> a.active()).findFirst().ifPresent(account::setValue);
+            accountById.values().stream().filter(FinancialAccount::active).findFirst().ifPresent(account::setValue);
         }
 
         @Override

@@ -17,6 +17,7 @@ import org.gu.fms.desktop.platform.i18n.Messages;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 
 /**
  * Champ de formulaire typé : libellé, éditeur, message d'aide ou d'erreur, règles.
@@ -47,6 +48,7 @@ public abstract class FormField<T, SELF extends FormField<T, SELF>> {
     private Region editor;
     private VBox cell;
     private ObservableValue<Boolean> shown;
+    private BooleanSupplier requiredWhen;
 
     protected FormField(String name, String label, Messages messages) {
         this.name = Objects.requireNonNull(name, "name");
@@ -74,6 +76,12 @@ public abstract class FormField<T, SELF extends FormField<T, SELF>> {
 
     public SELF required() {
         this.required = true;
+        return self();
+    }
+
+    /** Obligatoire seulement quand la condition est vraie au moment de la validation (ex. explication d'un écart). */
+    public SELF requiredWhen(BooleanSupplier condition) {
+        this.requiredWhen = condition;
         return self();
     }
 
@@ -185,7 +193,8 @@ public abstract class FormField<T, SELF extends FormField<T, SELF>> {
         }
         T v = value.get();
         if (isEmpty(v)) {
-            return required ? messages.get("validation.required") : null;
+            return required || (requiredWhen != null && requiredWhen.getAsBoolean())
+                    ? messages.get("validation.required") : null;
         }
         for (Rule<? super T> rule : rules) {
             Rule.Issue issue = rule.check(v);

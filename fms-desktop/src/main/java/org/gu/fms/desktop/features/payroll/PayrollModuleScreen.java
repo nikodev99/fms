@@ -30,6 +30,7 @@ public final class PayrollModuleScreen extends SectionedScreen {
     protected List<Section> sections() {
         return List.of(
                 new Section(null, "payroll.tab.payslips", AppIcon.PAYROLL, PayslipsScreen.class),
-                new Section(null, "payroll.tab.advances", AppIcon.ADVANCE, AdvancesScreen.class));
+                new Section(null, "payroll.tab.advances", AppIcon.ADVANCE, AdvancesScreen.class),
+                new Section(null, "payroll.tab.deposits", AppIcon.DEPOSIT, DepositsScreen.class));
     }
 }

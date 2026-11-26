@@ -3,6 +3,7 @@ package org.gu.fms.desktop.features.dashboard;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.gu.fms.desktop.features.collection.CollectionCalendarService;
+import org.gu.fms.desktop.features.driver.AssignmentRepository;
 import org.gu.fms.desktop.features.driver.DriverRepository;
 import org.gu.fms.desktop.features.finance.AccountRepository;
 import org.gu.fms.desktop.features.finance.CategoryRepository;
@@ -14,6 +15,8 @@ import org.gu.fms.domain.collection.CalendarState;
 import org.gu.fms.domain.collection.CollectionCalendar;
 import org.gu.fms.domain.collection.CollectionPolicy;
 import org.gu.fms.domain.driver.Driver;
+import org.gu.fms.domain.driver.Driver.DriverStatus;
+import org.gu.fms.domain.driver.DriverAssignment;
 import org.gu.fms.domain.finance.FinancialAccount;
 import org.gu.fms.domain.finance.FinancialTransaction;
 import org.gu.fms.domain.finance.TransactionCategory;
@@ -50,11 +53,14 @@ public final class DashboardService {
     private final Ledger ledger;
     private final VehicleRepository vehicles;
     private final DriverRepository drivers;
+    private final AssignmentRepository assignments;
 
     @Inject
     public DashboardService(CollectionCalendarService calendar, TransactionRepository transactions,
                             CategoryRepository categories, PayslipRepository payslips, AccountRepository accounts,
-                            Ledger ledger, VehicleRepository vehicles, DriverRepository drivers) {
+                            Ledger ledger, VehicleRepository vehicles, DriverRepository drivers,
+                            AssignmentRepository assignments) {
+        this.assignments = assignments;
         this.calendar = calendar;
         this.transactions = transactions;
         this.categories = categories;
@@ -75,14 +81,14 @@ public final class DashboardService {
 
     public record Data(LocalDate from, LocalDate to, CollectionCalendar.Summary collections, CollectionPolicy policy,
                        OperatingResult result, long consolidatedCash, int countedAccounts, int vehiclesInService,
-                       int vehiclesBroken, int vehiclesTotal, int activeDrivers, List<MonthPoint> months,
-                       List<FinancialTransaction> transactions) {
+                       int vehiclesBroken, int vehiclesTotal, int activeDrivers, int assignedDrivers,
+                       List<MonthPoint> months, List<FinancialTransaction> transactions) {
     }
 
     /** @param month mois affiché ; null = depuis le début de l'activité */
     public Data load(YearMonth month) {
         LocalDate today = today();
-        LocalDate from = month == null ? calendar.firstActivity().withDayOfMonth(1) : month.atDay(1);
+        LocalDate from = month == null ? calendar.firstActivity() : month.atDay(1);
         LocalDate to = month == null ? today : month.atEndOfMonth();
         Map<Long, TransactionDirection> ways = categories.findAll().stream()
                 .collect(Collectors.toMap(TransactionCategory::id, TransactionCategory::direction));
@@ -118,15 +124,17 @@ public final class DashboardService {
             }
         }
         int activeDrivers = (int) drivers.findAll().stream().map(Driver::status)
-                .filter(s -> s == Driver.DriverStatus.ACTIVE).count();
+                .filter(s -> s == DriverStatus.ACTIVE).count();
+        int assignedDrivers = (int) assignments.findActiveOn(today).stream()
+                .map(DriverAssignment::driverId).distinct().count();
 
         YearMonth last = YearMonth.from(to);
         List<MonthPoint> points = months(last.minusMonths(CHART_MONTHS - 1L), last, today, ways);
         List<FinancialTransaction> listed = new ArrayList<>(txs);
-        listed.sort((a, b) -> !b.date().isEqual(a.date()) ? b.date().compareTo(a.date())
+        listed.sort((a, b) -> b.date().compareTo(a.date()) != 0 ? b.date().compareTo(a.date())
                 : Long.compare(b.id(), a.id()));
         return new Data(from, to, period.summary(), calendar.policy(), result, cash, counted, inService, broken, total,
-                activeDrivers, points, listed);
+                activeDrivers, assignedDrivers, points, listed);
     }
 
     private List<MonthPoint> months(YearMonth first, YearMonth last, LocalDate today,

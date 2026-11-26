@@ -4,6 +4,8 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.gu.fms.desktop.features.driver.AssignmentRepository;
 import org.gu.fms.desktop.features.driver.DriverRepository;
+import org.gu.fms.desktop.features.settings.OperationsService;
+import org.gu.fms.desktop.features.vehicle.VehicleRepository;
 import org.gu.fms.desktop.platform.settings.AppSettings;
 import org.gu.fms.domain.collection.CollectionCalendar;
 import org.gu.fms.domain.collection.CollectionPolicy;
@@ -11,6 +13,8 @@ import org.gu.fms.domain.collection.DailyPoint;
 import org.gu.fms.domain.collection.DaySituation;
 import org.gu.fms.domain.driver.Driver;
 import org.gu.fms.domain.driver.DriverAssignment;
+import org.gu.fms.domain.finance.OperationsSettings;
+import org.gu.fms.domain.vehicle.Vehicle;
 
 import java.time.Clock;
 import java.time.LocalDate;
@@ -27,6 +31,9 @@ import java.util.stream.Collectors;
 /**
  * Calendrier des versements et indicateurs de recouvrement d'une période (mois du calendrier, période du tableau de
  * bord). Calcul : {@link CollectionCalendar}.
+ * <p>
+ * Attendu d'un jour : rien avant la date de démarrage, rien pour un véhicule avant sa mise en service, rien un jour
+ * de repos de la flotte. Un versement reçu compte toujours.
  */
 @Singleton
 public final class CollectionCalendarService {
@@ -38,11 +45,16 @@ public final class CollectionCalendarService {
     private final CollectionPolicyService policies;
     private final Clock clock;
     private final AppSettings settings;
+    private final VehicleRepository vehicles;
+    private final OperationsService operations;
 
     @Inject
     public CollectionCalendarService(CollectionRepository collections, DailyPointRepository points,
                                      AssignmentRepository assignments, DriverRepository drivers,
-                                     CollectionPolicyService policies, Clock clock, AppSettings settings) {
+                                     CollectionPolicyService policies, Clock clock, AppSettings settings,
+                                     VehicleRepository vehicles, OperationsService operations) {
+        this.vehicles = vehicles;
+        this.operations = operations;
         this.collections = collections;
         this.points = points;
         this.assignments = assignments;
@@ -60,8 +72,15 @@ public final class CollectionCalendarService {
         return policies.load();
     }
 
-    /** Première date de l'historique (premier versement ou première affectation) ; aujourd'hui s'il n'y a rien. */
+    /**
+     * Début de l'historique : la date de démarrage ; sans elle, la première affectation (aujourd'hui s'il n'y a
+     * rien).
+     */
     public LocalDate firstActivity() {
+        LocalDate start = operations.load().startDate();
+        if (start != null) {
+            return start;
+        }
         LocalDate first = today();
         for (DriverAssignment a : assignments.findAll()) {
             if (a.startDate() != null && a.startDate().isBefore(first)) {
@@ -74,6 +93,9 @@ public final class CollectionCalendarService {
     /** Calendrier de la période [from, to] (les jours à venir sont vides). */
     public CollectionCalendar.Month period(LocalDate from, LocalDate to) {
         CollectionPolicy policy = policies.load();
+        OperationsSettings ops = operations.load();
+        Map<Long, Vehicle> vehicleById = vehicles.findAll().stream()
+                .collect(Collectors.toMap(Vehicle::id, Function.identity()));
         LocalDate today = today();
         Map<Long, Driver> driverById = drivers.findAll().stream()
                 .collect(Collectors.toMap(Driver::id, Function.identity()));
@@ -106,7 +128,10 @@ public final class CollectionCalendarService {
                 for (DriverAssignment a : own) {
                     if (a.isActiveOn(d)) {
                         assigned = true;
-                        planned += a.expectedMinor();
+                        Vehicle v = vehicleById.get(a.vehicleId());
+                        if (ops.covers(d) && v != null && v.inServiceOn(d)) {
+                            planned += a.expectedMinor();
+                        }
                     }
                 }
                 if (policy.isRestDay(d)) {

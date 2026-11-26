@@ -27,6 +27,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -103,6 +104,17 @@ public final class AdvancesScreen extends CrudScreen<FinancialTransaction> {
     protected String countText(int visible, int total) {
         return visible == total ? messages.get("advances.count", total)
                 : messages.get("advances.countFiltered", visible, total);
+    }
+
+    /** Verser une avance sort de l'argent : confirmation. */
+    @Override
+    protected CompletableFuture<Boolean> beforeSave(FinancialTransaction t, boolean creating) {
+        if (!creating) {
+            return CompletableFuture.completedFuture(true);
+        }
+        return ui.dialogs().confirm(messages.get("confirm.payment.title"), messages.get("advance.confirm",
+                ui.formats().money(t.amount()), driverName(t.driverId()), account(t.accountId()),
+                ui.formats().date(t.date())), messages.get("action.confirm"), Tone.WARNING);
     }
 
     @Override
@@ -198,6 +210,9 @@ public final class AdvancesScreen extends CrudScreen<FinancialTransaction> {
         ui.<FinancialTransaction>formDrawer(messages.get("advance.repay"))
                 .subtitle(messages.get("advance.repay.subtitle"))
                 .form(form)
+                .confirm(messages.get("confirm.receipt.title"), () -> messages.get("advance.repay.confirm",
+                        ui.formats().money(amount.getValue()), driver.getValue().displayName(),
+                        account.getValue().name()), messages.get("advance.repay"))
                 .onSave(() -> {
                     Long d = driver.getValue() == null ? null : driver.getValue().id();
                     Long a = account.getValue() == null ? null : account.getValue().id();

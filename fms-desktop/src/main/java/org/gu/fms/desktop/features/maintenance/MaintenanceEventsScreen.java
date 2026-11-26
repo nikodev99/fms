@@ -115,6 +115,14 @@ public final class MaintenanceEventsScreen extends CrudScreen<MaintenanceEvent> 
         return List.of(pay);
     }
 
+    /** Toute intervention se paie : après l'enregistrement, le paiement s'ouvre aussitôt. */
+    @Override
+    protected void afterSave(MaintenanceEvent saved, boolean created) {
+        if (created && saved.counts() && saved.cost() != null && saved.cost().isPositive()) {
+            openPayment(saved);
+        }
+    }
+
     private void openPayment(MaintenanceEvent e) {
         Money remaining = e.cost().minus(paidAmount(e));
         Form form = ui.forms().create();
@@ -137,6 +145,9 @@ public final class MaintenanceEventsScreen extends CrudScreen<MaintenanceEvent> 
                 .subtitle(plate(e) + " — " + typeName(e))
                 .form(form)
                 .saveLabel(messages.get("event.pay"), AppIcon.PAY)
+                .confirm(messages.get("confirm.payment.title"), () -> messages.get("event.pay.confirm",
+                        ui.formats().money(amount.getValue()), account.getValue().name(),
+                        ui.formats().date(date.getValue())), messages.get("event.pay"))
                 .onSave(() -> {
                     Long a = account.getValue() == null ? null : account.getValue().id();
                     LocalDate d = date.getValue();

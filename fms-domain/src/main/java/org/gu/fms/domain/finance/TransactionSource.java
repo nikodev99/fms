@@ -15,7 +15,9 @@ public enum TransactionSource {
     /** Échéance d'emprunt payée (source_id = échéance). */
     LOAN,
     /** Déblocage d'un emprunt (source_id = emprunt) : se corrige en annulant l'emprunt. */
-    LOAN_DISBURSEMENT;
+    LOAN_DISBURSEMENT,
+    /** Caution reçue ou restituée (source_id = mouvement de caution). */
+    DEPOSIT;
 
     /** Peut-on contre-passer la transaction depuis l'écran Transactions ? */
     public boolean reversibleFromLedger() {

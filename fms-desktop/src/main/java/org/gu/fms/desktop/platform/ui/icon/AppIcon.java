@@ -47,6 +47,8 @@ public enum AppIcon {
     UNLOCK(MaterialDesignL.LOCK_OPEN_OUTLINE),
     CALCULATE(MaterialDesignC.CALCULATOR),
     ADVANCE(MaterialDesignH.HAND_COIN_OUTLINE),
+    DEPOSIT(MaterialDesignS.SHIELD_ACCOUNT_OUTLINE),
+    OPENING(MaterialDesignB.BOOK_CLOCK_OUTLINE),
     LEDGER(MaterialDesignB.BOOK_OPEN_PAGE_VARIANT_OUTLINE),
     POINT(MaterialDesignC.CLIPBOARD_CHECK_OUTLINE),
     MENU(MaterialDesignM.MENU),

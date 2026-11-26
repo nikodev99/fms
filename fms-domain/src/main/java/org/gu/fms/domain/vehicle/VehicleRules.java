@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
  * et est vérifiée par le service applicatif.
  */
 public final class VehicleRules {
+
     public static final int REGISTRATION_MAX = 20;
     public static final int MAKE_MAX = 40;
     public static final int MODEL_MAX = 40;
@@ -25,20 +26,23 @@ public final class VehicleRules {
     private static final Pattern REGISTRATION_CHARS = Pattern.compile("[A-Z0-9 -]+");
     private static final Pattern SPACES = Pattern.compile("\\s+");
 
-    public VehicleRules() {
+    private VehicleRules() {
     }
 
+    /** Majuscules, espaces superflus retirés. "  bz 1234  a " → "BZ 1234 A". */
     public static String normalizeRegistration(String raw) {
-        if(raw == null) return null;
-
+        if (raw == null) {
+            return null;
+        }
         String value = SPACES.matcher(raw.trim()).replaceAll(" ").toUpperCase(Locale.ROOT);
         return value.isEmpty() ? null : value;
     }
 
     /** Texte libre : espaces de début et de fin retirés, chaîne vide → null. */
     public static String normalizeText(String raw) {
-        if (raw == null) return null;
-
+        if (raw == null) {
+            return null;
+        }
         String value = raw.strip();
         return value.isEmpty() ? null : value;
     }
@@ -48,8 +52,7 @@ public final class VehicleRules {
                 normalizeRegistration(v.registration()),
                 normalizeText(v.make()),
                 normalizeText(v.model()),
-                normalizeText(v.notes())
-        );
+                normalizeText(v.notes()));
     }
 
     /**
@@ -62,7 +65,7 @@ public final class VehicleRules {
 
         if (v.registration() == null) {
             errors.add(FieldError.of("registration", "validation.required"));
-        }else {
+        } else {
             if (v.registration().length() > REGISTRATION_MAX) {
                 errors.add(FieldError.of("registration", "validation.maxLength", REGISTRATION_MAX));
             }
@@ -71,6 +74,9 @@ public final class VehicleRules {
             }
         }
 
+        if (v.categoryId() == null) {
+            errors.add(FieldError.of("categoryId", "validation.required"));
+        }
         requireText(errors, "make", v.make(), MAKE_MAX);
         requireText(errors, "model", v.model(), MODEL_MAX);
 
@@ -79,6 +85,11 @@ public final class VehicleRules {
         }
         if (v.acquisitionDate() != null && v.acquisitionDate().isAfter(today)) {
             errors.add(FieldError.of("acquisitionDate", "validation.notInFuture"));
+        }
+        if (v.serviceDate() == null) {
+            errors.add(FieldError.of("serviceDate", "validation.required"));
+        } else if (v.acquisitionDate() != null && v.serviceDate().isBefore(v.acquisitionDate())) {
+            errors.add(FieldError.of("serviceDate", "vehicle.serviceDate.beforeAcquisition"));
         }
         requireNotNegative(errors, "purchasePrice", v.purchasePrice());
         requireNotNegative(errors, "repairThreshold", v.repairThreshold());

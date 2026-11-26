@@ -7,13 +7,16 @@ import org.gu.fms.desktop.platform.db.RowMapper;
 import org.gu.fms.desktop.platform.repository.JdbcRepository;
 import org.gu.fms.desktop.platform.settings.AppSettings;
 import org.gu.fms.domain.vehicle.Vehicle;
+import org.gu.fms.domain.vehicle.Vehicle.VehicleStatus;
+import org.gu.fms.domain.vehicle.Vehicle.AcquisitionMethod;
 
 import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Singleton
-public class VehicleRepository extends JdbcRepository<Vehicle> {
+public final class VehicleRepository extends JdbcRepository<Vehicle> {
+
     private final AppSettings settings;
 
     @Inject
@@ -41,9 +44,10 @@ public class VehicleRepository extends JdbcRepository<Vehicle> {
                 row.string("make"),
                 row.string("model"),
                 row.longOrNull("category_id"),
-                row.enumValue("status", Vehicle.VehicleStatus.class),
+                row.enumValue("status", VehicleStatus.class),
                 row.localDate("acquisition_date"),
-                row.enumValue("acquisition_method", Vehicle.AcquisitionMethod.class),
+                row.localDate("service_date"),
+                row.enumValue("acquisition_method", AcquisitionMethod.class),
                 row.money("purchase_price", settings.currency()),
                 row.longOrNull("current_mileage"),
                 row.money("repair_threshold", settings.currency()),
@@ -69,6 +73,7 @@ public class VehicleRepository extends JdbcRepository<Vehicle> {
         c.put("category_id", v.categoryId());
         c.put("status", v.status());
         c.put("acquisition_date", v.acquisitionDate());
+        c.put("service_date", v.serviceDate());
         c.put("acquisition_method", v.acquisitionMethod());
         c.put("purchase_price", v.purchasePrice());
         c.put("current_mileage", v.currentMileage());

@@ -6,6 +6,7 @@ import com.google.inject.multibindings.Multibinder;
 import jakarta.inject.Singleton;
 import org.gu.fms.desktop.features.loan.LoanReversalHandler;
 import org.gu.fms.desktop.features.payroll.AdvanceService;
+import org.gu.fms.desktop.features.payroll.DepositService;
 import org.gu.fms.desktop.features.payroll.PayrollReversalHandler;
 import org.gu.fms.desktop.features.finance.ReversalHandler;
 import org.gu.fms.desktop.features.finance.TransferReversalHandler;
@@ -46,6 +47,7 @@ public final class AppModule extends AbstractModule {
         reversals.addBinding().to(PayrollReversalHandler.class);
         reversals.addBinding().to(LoanReversalHandler.class);
         reversals.addBinding().to(AdvanceService.class);
+        reversals.addBinding().to(DepositService.class);
     }
 
     @Provides

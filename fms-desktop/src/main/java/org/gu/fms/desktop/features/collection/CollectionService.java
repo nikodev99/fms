@@ -96,6 +96,7 @@ public final class CollectionService implements CrudService<CollectionEntry> {
     public CollectionEntry save(CollectionEntry input) {
         CollectionEntry c = CollectionRules.normalize(input);
         List<FieldError> errors = new ArrayList<>(CollectionRules.validate(c, ledger.today()));
+        ledger.checkStart(c.date(), errors);
         if (c.kind() != CollectionKind.COLLECTION) {
             errors.add(FieldError.of(null, "collection.creditNoteThroughAction"));
         }

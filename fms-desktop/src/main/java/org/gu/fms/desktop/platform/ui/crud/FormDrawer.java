@@ -111,6 +111,15 @@ public final class FormDrawer<R> {
         return this;
     }
 
+    /**
+     * Opération importante (paiement, clôture…) : demande confirmation après validation du formulaire. Le message
+     * est construit à ce moment-là, à partir des valeurs saisies.
+     */
+    public FormDrawer<R> confirm(String confirmTitle, Supplier<String> message, String confirmLabel) {
+        this.beforeSave = () -> ui.dialogs.confirm(confirmTitle, message.get(), confirmLabel, Tone.WARNING);
+        return this;
+    }
+
     public FormDrawer<R> onSuccess(Consumer<R> handler) {
         this.onSuccess = handler;
         return this;

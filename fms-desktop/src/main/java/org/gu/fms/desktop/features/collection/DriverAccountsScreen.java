@@ -28,8 +28,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Versements › Comptes chauffeurs : ce que chaque chauffeur doit (manquants, avances, autres dettes) et l'historique
- * de ses mouvements. Ajustement manuel avec libellé obligatoire (dette constatée, remise, correction).
+ * Versements › Comptes chauffeurs : ce que chaque chauffeur doit (manquants, avances, autres dettes), la caution
+ * détenue et l'historique de ses mouvements. Ajustement manuel avec libellé obligatoire (dette constatée, remise, correction).
  */
 public final class DriverAccountsScreen extends CrudScreen<DriverAccountRow> {
 
@@ -136,6 +136,7 @@ public final class DriverAccountsScreen extends CrudScreen<DriverAccountRow> {
         table.moneyColumn(messages.get("enum.LedgerRubric.OTHER_DEBT"), r -> r.balance().otherDebtDue(), 120);
         table.moneyColumn(messages.get("ledger.totalDue"), r -> r.balance().totalDue(), 130);
         table.moneyColumn(messages.get("ledger.credit"), r -> r.balance().credit(), 110);
+        table.moneyColumn(messages.get("ledger.deposit"), DriverAccountRow::deposit, 120);
         table.searchBy(r -> r.driver().displayName() + " " + r.driver().phone());
     }
 
@@ -191,6 +192,10 @@ public final class DriverAccountsScreen extends CrudScreen<DriverAccountRow> {
         ui.<DriverLedgerEntry>formDrawer(messages.get("ledger.adjust"))
                 .subtitle(messages.get("ledger.adjust.subtitle"))
                 .form(form)
+                .confirm(messages.get("confirm.important.title"), () -> messages.get("ledger.adjust.confirm",
+                                messages.label(rubric.getValue()), way.getValue() == Way.INCREASE ? "+" : "−",
+                                ui.formats().money(amount.getValue()), driver.getValue().displayName()),
+                        messages.get("ledger.adjust"))
                 .onSave(() -> {
                     long signed = way.getValue() == Way.INCREASE ? amount.getValue().minor() : -amount.getValue().minor();
                     DriverLedgerEntry entry = new DriverLedgerEntry(null, 0, date.getValue(), null,
@@ -228,6 +233,12 @@ public final class DriverAccountsScreen extends CrudScreen<DriverAccountRow> {
                 summary.add(messages.get("ledger.credit"), ui.formats().money(b.credit()), Tone.SUCCESS);
             }
             summary.total(messages.get("ledger.totalDue"), ui.formats().money(b.totalDue()));
+            DetailList deposit = new DetailList(messages.get("ledger.deposit"));
+            Money agreed = row.driver().depositAgreed();
+            if (agreed != null && agreed.isPositive()) {
+                deposit.add(messages.get("ledger.deposit.agreed"), ui.formats().money(agreed));
+            }
+            deposit.total(messages.get("ledger.deposit.held"), ui.formats().money(row.deposit()));
 
             DataTable<DriverLedgerEntry> movements = ui.tables().create();
             movements.dateColumn(messages.get("ledger.date"), DriverLedgerEntry::date, 95);
@@ -240,7 +251,7 @@ public final class DriverAccountsScreen extends CrudScreen<DriverAccountRow> {
             movements.setPrefHeight(320);
             movements.setMinHeight(200);
             ui.tasks().job(() -> ledger.movements(row.driver().id())).onSuccess(movements::setItems).start();
-            return new VBox(16, summary, movements);
+            return new VBox(16, summary, deposit, movements);
         }
 
         @Override

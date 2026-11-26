@@ -6,6 +6,7 @@ import org.gu.fms.desktop.features.allocation.AllocationRulesScreen;
 import org.gu.fms.desktop.features.document.DocumentTypesScreen;
 import org.gu.fms.desktop.features.finance.CategoriesScreen;
 import org.gu.fms.desktop.features.maintenance.MaintenanceTypesScreen;
+import org.gu.fms.desktop.features.opening.OpeningsScreen;
 import org.gu.fms.desktop.features.payroll.ContributionsScreen;
 import org.gu.fms.desktop.features.payroll.ItsSection;
 import org.gu.fms.desktop.features.payroll.RecoverySection;
@@ -44,6 +45,8 @@ public final class SettingsScreen extends SectionedScreen {
     @Override
     protected List<Section> sections() {
         return List.of(
+                new Section(GENERAL, "settings.operations", AppIcon.CALENDAR, OperationsSection.class),
+                new Section(GENERAL, "settings.openings", AppIcon.OPENING, OpeningsScreen.class),
                 new Section(GENERAL, "settings.company", AppIcon.COMPANY, CompanySection.class),
                 new Section(GENERAL, "settings.regional", AppIcon.REGIONAL, RegionalSection.class),
                 new Section(GENERAL, "settings.users", AppIcon.USERS, UsersScreen.class),

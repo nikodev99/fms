@@ -10,6 +10,8 @@ import org.gu.fms.domain.maintenance.MaintenanceEvent;
 import org.gu.fms.domain.maintenance.MaintenanceEvent.MaintenanceEventStatus;
 
 import java.time.Clock;
+import java.time.Instant;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -68,5 +70,13 @@ public final class MaintenanceEventRepository extends JdbcRepository<Maintenance
         m.put("cancel_reason", e.cancelReason());
         m.put("notes", e.notes());
         return m;
+    }
+
+    /** Date et heure d'enregistrement de chaque intervention (pour l'alerte « intervention non payée »). */
+    public Map<Long, Instant> recordedAt() {
+        Map<Long, Instant> result = new HashMap<>();
+        jdbc.query("SELECT id, created_at FROM maintenance_event", row -> result.put(row.longValue("id"),
+                row.instant("created_at")));
+        return result;
     }
 }

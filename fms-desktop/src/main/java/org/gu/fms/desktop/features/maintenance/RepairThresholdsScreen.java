@@ -81,6 +81,8 @@ public final class RepairThresholdsScreen extends CrudScreen<RepairRow> {
         table.textColumn(messages.get("threshold.vehicle"), r -> r.vehicle().registration() + " — "
                 + r.vehicle().make() + " " + r.vehicle().model(), 220).setMinWidth(150);
         table.numberColumn(messages.get("threshold.count"), RepairRow::repairCount, null, 100);
+        table.moneyColumn(messages.get("threshold.beforeStart"), r -> r.beforeStart().isZero() ? null : r.beforeStart(),
+                130);
         table.moneyColumn(messages.get("threshold.total"), r -> r.assessment().total(), 140);
         table.moneyColumn(messages.get("threshold.threshold"), r -> r.assessment().threshold(), 140);
         table.textColumn(messages.get("threshold.used"), r -> r.assessment().usedPercent() == null ? "—"

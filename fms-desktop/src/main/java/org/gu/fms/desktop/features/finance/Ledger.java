@@ -2,6 +2,7 @@ package org.gu.fms.desktop.features.finance;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
+import org.gu.fms.desktop.features.settings.OperationsService;
 import org.gu.fms.desktop.platform.audit.AuditAction;
 import org.gu.fms.desktop.platform.audit.AuditLog;
 import org.gu.fms.desktop.platform.db.TransactionManager;
@@ -25,7 +26,8 @@ import java.util.Map;
  * directes). Chaque écriture passe les mêmes contrôles :
  * <ul>
  *   <li>règles du domaine ({@link TransactionRules}) et catégorie du bon sens ;</li>
- *   <li>compte actif, date ni antérieure à l'ouverture du compte ni dans une journée clôturée ;</li>
+ *   <li>compte actif, date ni antérieure à la date de démarrage ou à l'ouverture du compte, ni dans une période
+ *       clôturée ;</li>
  *   <li>solde jamais négatif à aucune date à partir de l'écriture, sauf découvert autorisé ;</li>
  *   <li>nature recopiée de la catégorie, auteur et horodatage, trace d'audit dans la même transaction.</li>
  * </ul>
@@ -46,11 +48,13 @@ public final class Ledger {
     private final Clock clock;
     private final AppSettings settings;
     private final Formats formats;
+    private final OperationsService operations;
 
     @Inject
     public Ledger(TransactionRepository transactions, AccountRepository accounts, CategoryRepository categories,
                   ClosingRepository closings, TransactionManager tx, AuditLog audit, UserSession session, Clock clock,
-                  AppSettings settings, Formats formats) {
+                  AppSettings settings, Formats formats, OperationsService operations) {
+        this.operations = operations;
         this.transactions = transactions;
         this.accounts = accounts;
         this.categories = categories;
@@ -65,6 +69,14 @@ public final class Ledger {
 
     public LocalDate today() {
         return LocalDate.ofInstant(clock.instant(), settings.zone());
+    }
+
+    /** Ajoute l'erreur « antérieure à la date de démarrage » si {@code date} précède le démarrage. */
+    public void checkStart(LocalDate date, List<FieldError> errors) {
+        LocalDate start = operations.load().startDate();
+        if (start != null && date != null && date.isBefore(start)) {
+            errors.add(FieldError.of("date", "transaction.beforeStart", formats.date(start)));
+        }
     }
 
     public String user() {
@@ -191,13 +203,14 @@ public final class Ledger {
         if (!account.active() && !existingMovement) {
             errors.add(FieldError.of(field, "transaction.account.inactive", account.name()));
         }
+        checkStart(date, errors);
         if (date.isBefore(account.openingDate())) {
             errors.add(FieldError.of("date", "transaction.beforeOpening", account.name(),
                     formats.date(account.openingDate())));
         }
         LocalDate locked = closings.lockedThrough(account.id());
         if (locked != null && !date.isAfter(locked) && !closingOwn) {
-            errors.add(FieldError.of("date", "transaction.dayClosed", account.name(), formats.date(locked)));
+            errors.add(FieldError.of("date", "transaction.periodClosed", account.name(), formats.date(locked)));
         }
     }
 

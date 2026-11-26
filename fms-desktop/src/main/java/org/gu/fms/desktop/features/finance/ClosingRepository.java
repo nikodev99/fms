@@ -41,7 +41,7 @@ public final class ClosingRepository extends JdbcRepository<CashClosing> {
     protected RowMapper<CashClosing> mapper() {
         var c = settings.currency();
         return row -> new CashClosing(row.longValue("id"), row.longValue("version"), row.longValue("account_id"),
-                row.localDate("closing_date"), row.money("opening_balance", c), row.money("inflows", c),
+                row.localDate("period_start"), row.localDate("closing_date"), row.money("opening_balance", c), row.money("inflows", c),
                 row.money("outflows", c), row.money("transfers_in", c), row.money("transfers_out", c),
                 row.money("expected", c), row.money("actual", c), row.money("difference", c), row.string("explanation"),
                 row.longOrNull("difference_transaction_id"), row.string("cashier"), row.instant("closed_at"),
@@ -62,6 +62,7 @@ public final class ClosingRepository extends JdbcRepository<CashClosing> {
     protected Map<String, Object> columnsOf(CashClosing c) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("account_id", c.accountId());
+        m.put("period_start", c.periodStart());
         m.put("closing_date", c.date());
         m.put("opening_balance", c.openingBalance());
         m.put("inflows", c.inflows());
@@ -79,6 +80,12 @@ public final class ClosingRepository extends JdbcRepository<CashClosing> {
         m.put("reopen_reason", c.reopenReason());
         m.put("reopened_at", c.reopenedAt());
         return m;
+    }
+
+    /** Dernière clôture en vigueur du compte, ou vide. */
+    public Optional<CashClosing> latestClosed(long accountId) {
+        return jdbc.queryOne("SELECT * FROM cash_closing WHERE account_id = ? AND status = 'CLOSED'"
+                + " ORDER BY closing_date DESC LIMIT 1", mapper(), accountId);
     }
 
     /** Dernier jour clôturé du compte (verrouillé jusqu'à cette date incluse), ou null. */

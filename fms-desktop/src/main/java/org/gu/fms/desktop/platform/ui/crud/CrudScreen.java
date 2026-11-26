@@ -30,11 +30,11 @@ import java.util.function.Predicate;
 /**
  * Écran générique « liste + création/modification » : la base de tous les référentiels
  * (véhicules, chauffeurs, comptes, catégories…).
- *
+ * <p>
  * Fournit : en-tête avec compteur et action principale, recherche, tableau, états vides, tiroir d'édition,
  * enregistrement en tâche de fond, erreurs de validation affichées sur les champs, refus des modifications
  * concurrentes, confirmation avant d'abandonner des modifications.
- *
+ * <p>
  * Une sous-classe décrit seulement : ses textes, ses colonnes et son éditeur.
  *
  * @param <T> entité du domaine
@@ -149,12 +149,16 @@ public abstract class CrudScreen<T> implements Screen, Screen.Embeddable {
         return CompletableFuture.completedFuture(true);
     }
 
+    /** Après un enregistrement réussi (fil JavaFX), ex. enchaîner sur le paiement d'une intervention créée. */
+    protected void afterSave(T saved, boolean created) {
+    }
+
     /**
      * Enregistrement : préparé sur le fil JavaFX (lecture de l'éditeur), exécuté en tâche de fond. Par défaut
      * {@code service.save(entity)} ; un écran le redéfinit pour enregistrer d'autres éléments dans la même
      * transaction (ex. documents saisis à la création d'un véhicule).
      */
-    protected Callable<T> saveWork(EntityEditor<T> editor, T entity, boolean creating) {
+    protected java.util.concurrent.Callable<T> saveWork(EntityEditor<T> editor, T entity, boolean creating) {
         return () -> service.save(entity);
     }
 
@@ -368,6 +372,7 @@ public abstract class CrudScreen<T> implements Screen, Screen.Embeddable {
                     ui.toasts.success(savedMessage(saved, creating));
                     Object id = identityOf(saved);
                     reload(item -> identityOf(item).equals(id));
+                    afterSave(saved, creating);
                 });
         this.drawer = d;
         d.open();

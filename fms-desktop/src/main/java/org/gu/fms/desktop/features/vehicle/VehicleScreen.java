@@ -39,7 +39,7 @@ import java.util.stream.Collectors;
 /**
  * Écran Véhicules : écran de référence du moteur {@link CrudScreen}.
  * Tout nouvel écran de gestion (chauffeurs, comptes…) suit ce modèle : textes, colonnes, éditeur.
- *
+ * <p>
  * La fiche d'un véhicule liste ses documents et ceux de ses chauffeurs (aperçu des fichiers) et télécharge la fiche
  * véhicule en PDF.
  */
@@ -183,11 +183,21 @@ public final class VehicleScreen extends CrudScreen<Vehicle> {
         table.badgeColumn(messages.get("vehicle.status"), v -> new Badge(messages.label(v.status()), tone(v.status())), 140)
                 .setMinWidth(125);
         table.badgeColumn(messages.get("vehicles.column.documents"), this::documentsBadge, 130).setMinWidth(115);
+        table.badgeColumn(messages.get("vehicle.serviceDate.short"), this::serviceDateBadge, 130).setMinWidth(110);
         table.numberColumn(messages.get("vehicle.currentMileage"), Vehicle::currentMileage, messages.get("unit.km"), 120)
                 .setMinWidth(100);
         table.moneyColumn(messages.get("vehicles.column.purchasePrice"), Vehicle::purchasePrice, 130).setMinWidth(100);
         table.searchBy(v -> String.join(" ", v.registration(), v.make(), v.model(),
                 categoryName(v), messages.label(v.status())));
+    }
+
+    /** Date manquante : à renseigner sur un véhicule exploité ; sans objet une fois vendu ou inactif. */
+    private Badge serviceDateBadge(Vehicle v) {
+        if (v.serviceDate() != null) {
+            return new Badge(ui.formats().date(v.serviceDate()), Tone.NEUTRAL);
+        }
+        boolean retired = v.status() == VehicleStatus.SOLD || v.status() == VehicleStatus.INACTIVE;
+        return retired ? new Badge("—", Tone.NEUTRAL) : new Badge(messages.get("vehicle.serviceDate.missing"), Tone.DANGER);
     }
 
     @Override

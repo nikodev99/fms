@@ -24,6 +24,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -72,6 +73,17 @@ public final class TransfersScreen extends CrudScreen<AccountTransfer> {
     protected String countText(int visible, int total) {
         return visible == total ? messages.get("transfers.count", total)
                 : messages.get("transfers.countFiltered", visible, total);
+    }
+
+    /** Un virement validé ne se modifie plus : confirmation. */
+    @Override
+    protected CompletableFuture<Boolean> beforeSave(AccountTransfer t, boolean creating) {
+        if (!creating) {
+            return CompletableFuture.completedFuture(true);
+        }
+        return ui.dialogs().confirm(messages.get("confirm.important.title"), messages.get("transfer.confirm",
+                ui.formats().money(t.amount()), name(t.fromAccountId()), name(t.toAccountId()),
+                ui.formats().date(t.date())), messages.get("action.confirm"), Tone.WARNING);
     }
 
     @Override
