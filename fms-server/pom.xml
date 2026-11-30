@@ -1,21 +1,87 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
+
+    <!--
+        Module of the FMS monorepo (listed in the root pom), but with Spring Boot as parent:
+        it must not inherit the desktop settings of fms-parent (Java 17, JavaFX, JUnit 5 BOM).
+        fms-domain is still compiled with release 17 by fms-parent and runs unchanged on Java 25.
+    -->
     <parent>
-        <groupId>org.gu.fms</groupId>
-        <artifactId>fms-app</artifactId>
-        <version>1.0-SNAPSHOT</version>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.2.0</version>
+        <relativePath/>
     </parent>
 
+    <groupId>com.globalunderscore.fms</groupId>
     <artifactId>fms-server</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
     <name>FMS Server</name>
+    <description>FMS SaaS API (Spring Boot 4.2, Java 25, PostgreSQL)</description>
 
     <properties>
-        <maven.compiler.source>17</maven.compiler.source>
-        <maven.compiler.target>17</maven.compiler.target>
-        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <java.version>25</java.version>
+        <fms.version>1.0.0</fms.version>
+        <gu-subscription.version>1.0.0</gu-subscription.version>
     </properties>
 
+    <dependencies>
+        <!-- Shared business rules (same code as the desktop) -->
+        <dependency>
+            <groupId>org.gu.fms</groupId>
+            <artifactId>fms-domain</artifactId>
+            <version>${fms.version}</version>
+        </dependency>
+
+        <!-- GU internal library: plans, trial, limits (mvn install it locally first) -->
+        <dependency>
+            <groupId>com.globalunderscore</groupId>
+            <artifactId>gu-subscription-spring-boot-starter</artifactId>
+            <version>${gu-subscription.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-flyway</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
 </project>

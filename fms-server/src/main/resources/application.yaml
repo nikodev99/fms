@@ -1,0 +1,81 @@
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+spring:
+  application:
+    name: fms-server
+
+  # Local runs use the dev profile (stub tenant, demo organization). Production sets SPRING_PROFILES_ACTIVE=prod.
+  profiles:
+    default: dev
+  datasource:
+    url: ${FMS_DB_URL:jdbc:postgresql://localhost:5432/fmsdb}
+    username: ${FMS_DB_USERNAME:postgres}
+    password: ${FMS_DB_PASSWORD:password}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  threads:
+    virtual:
+      enabled: true
+
+# ---------------------------------------------------------------- GU Subscription
+# Only features that the code gates are listed (see saas/gu-subscription-library.md).
+# Prices are not set yet: invoices fail with price_not_found until they are added.
+
+gu:
+  subscription:
+    zone: Africa/Brazzaville
+    grace-days: 7
+    trial:
+      days: 15
+      plan: STANDARD
+    billing:
+      invoice-prefix: FMS
+    catalog:
+      currency: XAF
+      seed-mode: INSERT_MISSING
+      plans:
+        - code: BASIC
+          name: Basique
+          rank: 10
+          features: []
+          limits:
+            - { key: active_vehicles, max: 5 }
+            - { key: users, max: 2 }
+            - { key: locations, max: 1 }
+            - { key: storage_mb, max: 1024 }
+        - code: STANDARD
+          name: Standard
+          inherits: BASIC
+          rank: 20
+          trial-eligible: true
+          features: [mobile_money_payouts, batch_salary_payments, advanced_reports, syscohada_export,
+                     excel_export, bulk_import]
+          limits:
+            - { key: active_vehicles, max: 25 }
+            - { key: users, max: 5 }
+            - { key: storage_mb, max: 10240 }
+        - code: PREMIUM
+          name: Premium
+          inherits: STANDARD
+          rank: 30
+          features: [scheduled_salary_payments, multi_level_payment_approval, custom_document_templates,
+                     bulk_document_generation, scheduled_reports, api_access, webhook_access, multi_branch,
+                     advanced_forecasting]
+          limits:
+            - { key: active_vehicles, max: 100 }
+            - { key: users, max: 15 }
+            - { key: locations }
+            - { key: storage_mb, max: 51200 }
