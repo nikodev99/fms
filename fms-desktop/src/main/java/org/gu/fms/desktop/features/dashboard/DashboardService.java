@@ -25,7 +25,7 @@ import org.gu.fms.domain.money.Money;
 import org.gu.fms.domain.payroll.Payslip;
 import org.gu.fms.domain.report.OperatingResult;
 import org.gu.fms.domain.vehicle.Vehicle;
-import org.gu.fms.domain.vehicle.Vehicle.VehicleStatus;
+import org.gu.fms.domain.vehicle.VehicleStatus;
 
 import java.time.LocalDate;
 import java.time.YearMonth;

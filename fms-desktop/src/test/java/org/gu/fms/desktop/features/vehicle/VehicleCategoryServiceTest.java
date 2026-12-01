@@ -4,6 +4,7 @@ import org.gu.fms.desktop.testing.Fixture;
 import org.gu.fms.domain.common.ValidationException;
 import org.gu.fms.domain.vehicle.Vehicle;
 import org.gu.fms.domain.vehicle.VehicleCategory;
+import org.gu.fms.domain.vehicle.VehicleStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -64,7 +65,7 @@ class VehicleCategoryServiceTest {
         VehicleCategory taxi = f.categoryRepo.findById(1L).orElseThrow();
         f.categories.save(new VehicleCategory(taxi.id(), taxi.version(), taxi.name(), taxi.sortOrder(), false, true));
 
-        Vehicle kept = f.vehicles.save(existing.withStatus(Vehicle.VehicleStatus.UNDER_MAINTENANCE));
+        Vehicle kept = f.vehicles.save(existing.withStatus(VehicleStatus.UNDER_MAINTENANCE));
         assertEquals(1L, kept.categoryId());
         ValidationException e = assertThrows(ValidationException.class, () -> f.vehicle("BZ 2"));
         assertEquals("vehicle.category.inactive", e.errors().get(0).messageKey());

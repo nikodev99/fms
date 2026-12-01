@@ -26,7 +26,7 @@ import org.gu.fms.domain.maintenance.MaintenanceEventRules;
 import org.gu.fms.domain.maintenance.MaintenanceType;
 import org.gu.fms.domain.money.Money;
 import org.gu.fms.domain.vehicle.Vehicle;
-import org.gu.fms.domain.vehicle.Vehicle.VehicleStatus;
+import org.gu.fms.domain.vehicle.VehicleStatus;
 
 import java.time.Clock;
 import java.time.LocalDate;

@@ -7,8 +7,8 @@ import org.gu.fms.desktop.platform.db.RowMapper;
 import org.gu.fms.desktop.platform.repository.JdbcRepository;
 import org.gu.fms.desktop.platform.settings.AppSettings;
 import org.gu.fms.domain.vehicle.Vehicle;
-import org.gu.fms.domain.vehicle.Vehicle.VehicleStatus;
-import org.gu.fms.domain.vehicle.Vehicle.AcquisitionMethod;
+import org.gu.fms.domain.vehicle.VehicleStatus;
+import org.gu.fms.domain.vehicle.AcquisitionMethod;
 
 import java.time.Clock;
 import java.util.LinkedHashMap;

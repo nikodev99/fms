@@ -19,7 +19,7 @@ class VehicleRulesTest {
     private static final Long TAXI = 1L;
 
     private static Vehicle vehicle(String registration, String make, String model) {
-        return new Vehicle(null, 0, registration, make, model, TAXI, Vehicle.VehicleStatus.ACTIVE,
+        return new Vehicle(null, 0, registration, make, model, TAXI, VehicleStatus.ACTIVE,
                 null, null, null, null, null, null);
     }
 
@@ -50,7 +50,7 @@ class VehicleRulesTest {
 
     @Test
     void categoryIsRequired() {
-        Vehicle v = new Vehicle(null, 0, "BZ 1", "Toyota", "Corolla", 1L, Vehicle.VehicleStatus.ACTIVE,
+        Vehicle v = new Vehicle(null, 0, "BZ 1", "Toyota", "Corolla", 1L, VehicleStatus.ACTIVE,
                 null, null, null, null, null, null);
         assertEquals(List.of("categoryId:validation.required"), codes(VehicleRules.validate(v, TODAY)));
     }
@@ -69,8 +69,8 @@ class VehicleRulesTest {
     @Test
     void amountsMileageAndDate() {
         Money negative = Money.of(-1, CurrencyUnit.XAF);
-        Vehicle v = new Vehicle(null, 0, "BZ 1", "Toyota", "Corolla", TAXI, Vehicle.VehicleStatus.ACTIVE,
-                TODAY.plusDays(1), Vehicle.AcquisitionMethod.CASH, negative, -5L, negative, null);
+        Vehicle v = new Vehicle(null, 0, "BZ 1", "Toyota", "Corolla", TAXI, VehicleStatus.ACTIVE,
+                TODAY.plusDays(1), AcquisitionMethod.CASH, negative, -5L, negative, null);
         assertEquals(List.of("acquisitionDate:validation.notInFuture", "purchasePrice:validation.notNegative",
                         "repairThreshold:validation.notNegative", "currentMileage:validation.notNegative"),
                 codes(VehicleRules.validate(v, TODAY)));
@@ -78,8 +78,8 @@ class VehicleRulesTest {
 
     @Test
     void acquisitionTodayIsAccepted() {
-        Vehicle v = new Vehicle(null, 0, "BZ 1", "Toyota", "Corolla", TAXI, Vehicle.VehicleStatus.ACTIVE,
-                TODAY, Vehicle.AcquisitionMethod.LOAN, Money.of(8_000_000, CurrencyUnit.XAF), 0L, null, null);
+        Vehicle v = new Vehicle(null, 0, "BZ 1", "Toyota", "Corolla", TAXI, VehicleStatus.ACTIVE,
+                TODAY, AcquisitionMethod.LOAN, Money.of(8_000_000, CurrencyUnit.XAF), 0L, null, null);
         assertTrue(VehicleRules.validate(v, TODAY).isEmpty());
     }
 }

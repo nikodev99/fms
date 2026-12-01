@@ -24,6 +24,7 @@ import org.gu.fms.domain.loan.Loan;
 import org.gu.fms.domain.loan.LoanInstalment;
 import org.gu.fms.domain.maintenance.*;
 import org.gu.fms.domain.vehicle.Vehicle;
+import org.gu.fms.domain.vehicle.VehicleStatus;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -120,7 +121,7 @@ public final class AlertService {
         List<MaintenanceEvent> history = events.findAll();
         for (MaintenancePlan plan : plans.findAll()) {
             Vehicle v = vehicleById.get(plan.vehicleId());
-            if (v == null || !plan.active() || v.status() == Vehicle.VehicleStatus.SOLD || v.status() == Vehicle.VehicleStatus.INACTIVE) {
+            if (v == null || !plan.active() || v.status() == VehicleStatus.SOLD || v.status() == VehicleStatus.INACTIVE) {
                 continue;
             }
             MaintenancePlan e = MaintenancePlanRules.withHistory(plan, history);
@@ -129,7 +130,7 @@ public final class AlertService {
             if (s != DueStatus.OVERDUE && s != DueStatus.DUE_SOON) {
                 continue;
             }
-            boolean critical = s == DueStatus.OVERDUE && v.status() == Vehicle.VehicleStatus.ACTIVE;
+            boolean critical = s == DueStatus.OVERDUE && v.status() == VehicleStatus.ACTIVE;
             MaintenanceType t = typeById.get(plan.typeId());
             String due = e.nextDueDate() == null ? "" : formats.date(e.nextDueDate());
             String km = e.nextDueKm() == null ? "" : formats.number(e.nextDueKm()) + " km";

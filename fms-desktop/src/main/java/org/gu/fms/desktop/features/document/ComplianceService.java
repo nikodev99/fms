@@ -17,7 +17,7 @@ import org.gu.fms.domain.driver.Driver;
 import org.gu.fms.domain.driver.Driver.DriverStatus;
 import org.gu.fms.domain.driver.DriverAssignment;
 import org.gu.fms.domain.vehicle.Vehicle;
-import org.gu.fms.domain.vehicle.Vehicle.VehicleStatus;
+import org.gu.fms.domain.vehicle.VehicleStatus;
 
 import java.time.Clock;
 import java.time.LocalDate;

@@ -29,7 +29,7 @@ import org.gu.fms.domain.finance.FinancialAccount;
 import org.gu.fms.domain.loan.*;
 import org.gu.fms.domain.money.Money;
 import org.gu.fms.domain.vehicle.Vehicle;
-import org.gu.fms.domain.vehicle.Vehicle.VehicleStatus;
+import org.gu.fms.domain.vehicle.VehicleStatus;
 
 import java.math.RoundingMode;
 import java.time.Clock;

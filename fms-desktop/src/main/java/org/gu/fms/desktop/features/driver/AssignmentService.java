@@ -13,6 +13,7 @@ import org.gu.fms.domain.driver.AssignmentRules;
 import org.gu.fms.domain.driver.Driver;
 import org.gu.fms.domain.driver.DriverAssignment;
 import org.gu.fms.domain.vehicle.Vehicle;
+import org.gu.fms.domain.vehicle.VehicleStatus;
 
 import java.time.Clock;
 import java.time.LocalDate;
@@ -78,8 +79,8 @@ public final class AssignmentService extends AuditedCrudService<DriverAssignment
         }
         if (vehicle.isEmpty()) {
             errors.add(FieldError.of("vehicleId", "assignment.vehicle.unknown"));
-        } else if (before == null && (vehicle.get().status() == Vehicle.VehicleStatus.SOLD
-                || vehicle.get().status() == Vehicle.VehicleStatus.INACTIVE)) {
+        } else if (before == null && (vehicle.get().status() == VehicleStatus.SOLD
+                || vehicle.get().status() == VehicleStatus.INACTIVE)) {
             errors.add(FieldError.of("vehicleId", "assignment.vehicle.retired", vehicle.get().registration()));
         }
         for (AssignmentRules.Conflict conflict : AssignmentRules.conflicts(a,

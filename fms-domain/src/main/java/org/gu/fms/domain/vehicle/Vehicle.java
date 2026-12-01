@@ -76,31 +76,4 @@ public record Vehicle(
         return new Vehicle(id, version, newRegistration, newMake, newModel, categoryId, status, acquisitionDate,
                 serviceDate, acquisitionMethod, purchasePrice, currentMileage, repairThreshold, newNotes);
     }
-
-    /** Statuts d'un véhicule (instructions §4.1). */
-    public enum VehicleStatus {
-        ACTIVE,
-        UNDER_MAINTENANCE,
-        TEMPORARILY_UNAVAILABLE,
-        IMMOBILISED,
-        SOLD,
-        INACTIVE;
-
-        /** Le véhicule peut-il générer des versements aujourd'hui ? */
-        public boolean isOperational() {
-            return this == ACTIVE;
-        }
-
-        /** Statut de fin de vie : le véhicule reste consultable, mais ne revient pas en exploitation. */
-        public boolean isRetired() {
-            return this == SOLD;
-        }
-    }
-
-    /** Mode d'acquisition (instructions §4.1). Le détail du financement vit dans le module Prêts. */
-    public enum AcquisitionMethod {
-        CASH,
-        LOAN,
-        OTHER
-    }
 }

@@ -24,7 +24,7 @@ import org.gu.fms.domain.document.DocumentStatus;
 import org.gu.fms.domain.document.DocumentType;
 import org.gu.fms.domain.money.Money;
 import org.gu.fms.domain.vehicle.Vehicle;
-import org.gu.fms.domain.vehicle.Vehicle.VehicleStatus;
+import org.gu.fms.domain.vehicle.VehicleStatus;
 import org.gu.fms.domain.vehicle.VehicleCategory;
 
 import java.time.Clock;

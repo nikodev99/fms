@@ -18,7 +18,7 @@ import org.gu.fms.desktop.platform.ui.table.DataTable;
 import org.gu.fms.domain.fleet.FleetPreferences;
 import org.gu.fms.domain.maintenance.*;
 import org.gu.fms.domain.vehicle.Vehicle;
-import org.gu.fms.domain.vehicle.Vehicle.VehicleStatus;
+import org.gu.fms.domain.vehicle.VehicleStatus;
 
 import java.time.Clock;
 import java.time.LocalDate;

@@ -36,6 +36,7 @@ import org.gu.fms.domain.driver.PayScheme;
 import org.gu.fms.domain.money.CurrencyUnit;
 import org.gu.fms.domain.money.Money;
 import org.gu.fms.domain.vehicle.Vehicle;
+import org.gu.fms.domain.vehicle.VehicleStatus;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -205,7 +206,7 @@ public final class Fixture implements AutoCloseable {
     }
 
     public Vehicle vehicle(String registration) {
-        return vehicles.save(new Vehicle(null, 0, registration, "Toyota", "Corolla", 1L, Vehicle.VehicleStatus.ACTIVE, null,
+        return vehicles.save(new Vehicle(null, 0, registration, "Toyota", "Corolla", 1L, VehicleStatus.ACTIVE, null,
                 null, xaf(8_000_000), 10_000L, xaf(1_000_000), null));
     }
 

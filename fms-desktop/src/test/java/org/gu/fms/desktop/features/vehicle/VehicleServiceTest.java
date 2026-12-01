@@ -9,7 +9,9 @@ import org.gu.fms.desktop.testing.TestDatabase;
 import org.gu.fms.domain.common.ValidationException;
 import org.gu.fms.domain.money.CurrencyUnit;
 import org.gu.fms.domain.money.Money;
+import org.gu.fms.domain.vehicle.AcquisitionMethod;
 import org.gu.fms.domain.vehicle.Vehicle;
+import org.gu.fms.domain.vehicle.VehicleStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,8 +48,8 @@ class VehicleServiceTest {
     }
 
     private static Vehicle newVehicle(String registration) {
-        return new Vehicle(null, 0, registration, "Toyota", "Corolla", TAXI, Vehicle.VehicleStatus.ACTIVE,
-                LocalDate.of(2026, 1, 15), Vehicle.AcquisitionMethod.LOAN, Money.of(8_000_000, CurrencyUnit.XAF), 12_500L,
+        return new Vehicle(null, 0, registration, "Toyota", "Corolla", TAXI, VehicleStatus.ACTIVE,
+                LocalDate.of(2026, 1, 15), AcquisitionMethod.LOAN, Money.of(8_000_000, CurrencyUnit.XAF), 12_500L,
                 Money.of(2_500_000, CurrencyUnit.XAF), null);
     }
 
@@ -78,9 +80,9 @@ class VehicleServiceTest {
     @Test
     void updateIncrementsVersionAndAuditsOnlyChanges() {
         Vehicle saved = service.save(newVehicle("BZ 1"));
-        Vehicle updated = service.save(saved.withStatus(Vehicle.VehicleStatus.UNDER_MAINTENANCE));
+        Vehicle updated = service.save(saved.withStatus(VehicleStatus.UNDER_MAINTENANCE));
         assertEquals(1, updated.version());
-        assertEquals(Vehicle.VehicleStatus.UNDER_MAINTENANCE, repository.findById(saved.id()).orElseThrow().status());
+        assertEquals(VehicleStatus.UNDER_MAINTENANCE, repository.findById(saved.id()).orElseThrow().status());
 
         String changes = db.jdbc.queryOne("SELECT changes FROM audit_log WHERE action = 'UPDATE'",
                 row -> row.string("changes")).orElseThrow();
@@ -90,14 +92,14 @@ class VehicleServiceTest {
     @Test
     void staleUpdateIsRefused() {
         Vehicle saved = service.save(newVehicle("BZ 1"));
-        service.save(saved.withStatus(Vehicle.VehicleStatus.IMMOBILISED));          // version 0 → 1
-        assertThrows(StaleDataException.class, () -> service.save(saved.withStatus(Vehicle.VehicleStatus.SOLD)));
-        assertEquals(Vehicle.VehicleStatus.IMMOBILISED, repository.findById(saved.id()).orElseThrow().status());
+        service.save(saved.withStatus(VehicleStatus.IMMOBILISED));          // version 0 → 1
+        assertThrows(StaleDataException.class, () -> service.save(saved.withStatus(VehicleStatus.SOLD)));
+        assertEquals(VehicleStatus.IMMOBILISED, repository.findById(saved.id()).orElseThrow().status());
     }
 
     @Test
     void invalidVehicleWritesNothing() {
-        Vehicle invalid = new Vehicle(null, 0, " ", "Toyota", "", TAXI, Vehicle.VehicleStatus.ACTIVE,
+        Vehicle invalid = new Vehicle(null, 0, " ", "Toyota", "", TAXI, VehicleStatus.ACTIVE,
                 null, null, null, null, null, null);
         ValidationException e = assertThrows(ValidationException.class, () -> service.save(invalid));
         assertEquals(2, e.errors().size());

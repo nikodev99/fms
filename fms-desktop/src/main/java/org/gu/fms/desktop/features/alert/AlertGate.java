@@ -28,7 +28,7 @@ import org.gu.fms.desktop.platform.ui.overlay.OverlayHost;
 import org.gu.fms.desktop.platform.ui.overlay.Toast;
 import org.gu.fms.desktop.platform.ui.task.UiTasks;
 import org.gu.fms.domain.driver.Driver;
-import org.gu.fms.domain.vehicle.Vehicle;
+import org.gu.fms.domain.vehicle.VehicleStatus;
 
 import java.util.List;
 import java.util.Set;
@@ -201,8 +201,8 @@ public final class AlertGate {
     private void outOfService(AppAlert a) {
         tasks.job(() -> {
             if (a.vehicleId() != null) {
-                Vehicle.VehicleStatus status = a.kind() == AppAlert.Kind.MAINTENANCE
-                        ? Vehicle.VehicleStatus.UNDER_MAINTENANCE : Vehicle.VehicleStatus.IMMOBILISED;
+                VehicleStatus status = a.kind() == AppAlert.Kind.MAINTENANCE
+                        ? VehicleStatus.UNDER_MAINTENANCE : VehicleStatus.IMMOBILISED;
                 var v = vehicles.findById(a.vehicleId()).orElseThrow();
                 vehicleService.save(v.withStatus(status));
                 return v.registration();
