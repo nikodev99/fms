@@ -30,7 +30,7 @@ public class OrganizationEntity {
     private short currencyDigits;
 
     @Column(name = "time_zone", nullable = false, length = 60)
-    private final String timeZone = "Africa/Brazzaville";
+    private String timeZone = "Africa/Brazzaville";
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;

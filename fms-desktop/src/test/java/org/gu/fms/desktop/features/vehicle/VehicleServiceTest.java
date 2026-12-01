@@ -49,7 +49,7 @@ class VehicleServiceTest {
 
     private static Vehicle newVehicle(String registration) {
         return new Vehicle(null, 0, registration, "Toyota", "Corolla", TAXI, VehicleStatus.ACTIVE,
-                LocalDate.of(2026, 1, 15), AcquisitionMethod.LOAN, Money.of(8_000_000, CurrencyUnit.XAF), 12_500L,
+                LocalDate.of(2026, 1, 15), LocalDate.of(2026, 1, 20), AcquisitionMethod.LOAN, Money.of(8_000_000, CurrencyUnit.XAF), 12_500L,
                 Money.of(2_500_000, CurrencyUnit.XAF), null);
     }
 
@@ -100,7 +100,7 @@ class VehicleServiceTest {
     @Test
     void invalidVehicleWritesNothing() {
         Vehicle invalid = new Vehicle(null, 0, " ", "Toyota", "", TAXI, VehicleStatus.ACTIVE,
-                null, null, null, null, null, null);
+                null, LocalDate.of(2026, 1, 20), null, null, null, null, null);
         ValidationException e = assertThrows(ValidationException.class, () -> service.save(invalid));
         assertEquals(2, e.errors().size());
         assertEquals(0, repository.count());

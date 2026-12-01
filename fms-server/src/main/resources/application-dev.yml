@@ -1,0 +1,8 @@
+# Development only. Never activate in production: every request is attached to the demo organisation.
+fms:
+  dev:
+    organisation-name: "Organisation de demo"
+
+logging:
+  level:
+    com.globalunderscore: DEBUG

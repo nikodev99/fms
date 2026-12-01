@@ -1,0 +1,206 @@
+package org.gu.fms.server.vehicle;
+
+import com.globalunderscore.subscription.spring.SubscriptionGuard;
+import com.globalunderscore.subscription.spring.aop.RequiresWritableSubscription;
+import org.gu.fms.domain.common.FieldError;
+import org.gu.fms.domain.common.ValidationException;
+import org.gu.fms.domain.money.CurrencyUnit;
+import org.gu.fms.domain.vehicle.Vehicle;
+import org.gu.fms.domain.vehicle.VehicleRules;
+import org.gu.fms.domain.vehicle.VehicleStatus;
+import org.gu.fms.server.error.NotFoundException;
+import org.gu.fms.server.error.StaleDataException;
+import org.gu.fms.server.org.OrganizationEntity;
+import org.gu.fms.server.org.OrganizationService;
+import org.gu.fms.server.platform.audit.AuditLog;
+import org.gu.fms.server.subscription.ActiveVehiclesMeter;
+import org.gu.fms.server.vehicle.api.VehicleRequest;
+import org.gu.fms.server.vehicle.api.VehicleView;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+/**
+ * "Manage vehicles" use case, the SaaS twin of the desktop VehicleService: same domain rules (VehicleRules),
+ * plus what depends on the database (unique registration, category of the organisation), the plan limit,
+ * and the audit trace in the same transaction.
+ */
+@Service
+@Transactional(readOnly = true)
+public class VehicleService {
+
+    static final String AUDIT_TYPE = "vehicle";
+
+    private final VehicleRepository vehicles;
+    private final VehicleCategoryRepository categories;
+    private final OrganizationService organisations;
+    private final SubscriptionGuard subscription;
+    private final AuditLog audit;
+    private final Clock clock;
+
+    public VehicleService(VehicleRepository vehicles, VehicleCategoryRepository categories,
+                          OrganizationService organisations, SubscriptionGuard subscription, AuditLog audit,
+                          Clock clock) {
+        this.vehicles = vehicles;
+        this.categories = categories;
+        this.organisations = organisations;
+        this.subscription = subscription;
+        this.audit = audit;
+        this.clock = clock;
+    }
+
+    /**
+     * Vehicles of the organisation, optionally filtered by status and by text (registration, make, model).
+     * No paging in this first slice: fleets have tens of vehicles, not thousands.
+     */
+    public List<VehicleView> list(String query, VehicleStatus status) {
+        OrganizationEntity org = organisations.current();
+        Map<Long, String> categoryNames = categoryNames(org.getId());
+        String q = query == null || query.isBlank() ? null : query.strip().toLowerCase(Locale.ROOT);
+        return vehicles.findByOrganisationIdOrderByRegistrationAsc(org.getId()).stream()
+                .filter(v -> status == null || v.getStatus() == status)
+                .filter(v -> q == null || matches(v, q))
+                .map(v -> VehicleView.of(v, categoryNames.get(v.getCategoryId()), org.getCurrency()))
+                .toList();
+    }
+
+    public VehicleView get(long id) {
+        OrganizationEntity org = organisations.current();
+        VehicleEntity entity = load(id, org.getId());
+        return view(entity, org);
+    }
+
+    @Transactional
+    @RequiresWritableSubscription
+    public VehicleView create(VehicleRequest request) {
+        OrganizationEntity org = organisations.current();
+        CurrencyUnit currency = org.currencyUnit();
+        Vehicle vehicle = VehicleRules.normalize(request.toDomain(null, 0, currency));
+
+        List<FieldError> errors = new ArrayList<>(VehicleRules.validate(vehicle, organisations.today(org)));
+        if (vehicle.registration() != null
+                && vehicles.existsByOrganisationIdAndRegistration(org.getId(), vehicle.registration())) {
+            errors.add(registrationTaken(vehicle));
+        }
+        checkCategory(org.getId(), vehicle.categoryId(), null, errors);
+        ValidationException.throwIfAny(errors);
+
+        if (VehicleFleetRules.countsTowardLimit(vehicle.status())) {
+            subscription.ensureWithinLimit(ActiveVehiclesMeter.KEY.value(), 1);
+        }
+
+        Instant now = clock.instant();
+        VehicleEntity entity = new VehicleEntity(org.getId(), now);
+        entity.apply(vehicle, now);
+        entity = saveAndFlush(entity, vehicle);
+
+        VehicleView view = view(entity, org);
+        audit.created(AUDIT_TYPE, entity.getId(), view);
+        return view;
+    }
+
+    @Transactional
+    @RequiresWritableSubscription
+    public VehicleView update(long id, VehicleRequest request) {
+        OrganizationEntity org = organisations.current();
+        VehicleEntity entity = load(id, org.getId());
+        if (request.version() == null || request.version() != entity.getVersion()) {
+            throw new StaleDataException(AUDIT_TYPE, id, request.version() == null ? -1 : request.version());
+        }
+        VehicleView before = view(entity, org);
+        VehicleStatus previousStatus = entity.getStatus();
+        Long previousCategory = entity.getCategoryId();
+
+        Vehicle vehicle = VehicleRules.normalize(request.toDomain(id, entity.getVersion(), org.currencyUnit()));
+        List<FieldError> errors = new ArrayList<>(VehicleRules.validate(vehicle, organisations.today(org)));
+        if (vehicle.registration() != null
+                && vehicles.existsByOrganisationIdAndRegistrationAndIdNot(org.getId(), vehicle.registration(), id)) {
+            errors.add(registrationTaken(vehicle));
+        }
+        checkCategory(org.getId(), vehicle.categoryId(), previousCategory, errors);
+        ValidationException.throwIfAny(errors);
+
+        // Returning to the fleet (e.g. INACTIVE -> ACTIVE) takes a slot of the plan again.
+        if (!VehicleFleetRules.countsTowardLimit(previousStatus) && VehicleFleetRules.countsTowardLimit(vehicle.status())) {
+            subscription.ensureWithinLimit(ActiveVehiclesMeter.KEY.value(), 1);
+        }
+
+        entity.apply(vehicle, clock.instant());
+        entity = saveAndFlush(entity, vehicle);
+
+        VehicleView after = view(entity, org);
+        audit.updated(AUDIT_TYPE, id, before, after, null);
+        return after;
+    }
+
+    // ------------------------------------------------------------------ internals
+
+    /**
+     * The category must belong to the organisation. A deactivated category stays valid for a vehicle that already
+     * had it, but cannot be chosen for a new vehicle or a category change (same rule as the desktop).
+     */
+    private void checkCategory(long organisationId, Long categoryId, Long previousCategoryId, List<FieldError> errors) {
+        if (categoryId == null) {
+            return;
+        }
+        var category = categories.findByIdAndOrganisationId(categoryId, organisationId);
+        if (category.isEmpty()) {
+            errors.add(FieldError.of("categoryId", "vehicle.category.unknown"));
+            return;
+        }
+        boolean unchanged = categoryId.equals(previousCategoryId);
+        if (!category.get().isActive() && !unchanged) {
+            errors.add(FieldError.of("categoryId", "vehicle.category.inactive", category.get().getName()));
+        }
+    }
+
+    /** Safety net: the unique constraint answers if two requests register the same plate at the same time. */
+    private VehicleEntity saveAndFlush(VehicleEntity entity, Vehicle vehicle) {
+        try {
+            return vehicles.saveAndFlush(entity);
+        } catch (DataIntegrityViolationException e) {
+            String cause = String.valueOf(e.getMostSpecificCause().getMessage());
+            if (cause.contains("vehicle_registration_uq")) {
+                throw ValidationException.of(registrationTaken(vehicle));
+            }
+            throw e;
+        }
+    }
+
+    private static FieldError registrationTaken(Vehicle vehicle) {
+        return FieldError.of("registration", "vehicle.registration.taken", vehicle.registration());
+    }
+
+    private VehicleEntity load(long id, long organisationId) {
+        return vehicles.findByIdAndOrganisationId(id, organisationId)
+                .orElseThrow(() -> new NotFoundException(AUDIT_TYPE, id));
+    }
+
+    private VehicleView view(VehicleEntity entity, OrganizationEntity org) {
+        String categoryName = categories.findByIdAndOrganisationId(entity.getCategoryId(), org.getId())
+                .map(VehicleCategoryEntity::getName).orElse(null);
+        return VehicleView.of(entity, categoryName, org.getCurrency());
+    }
+
+    private Map<Long, String> categoryNames(long organisationId) {
+        return categories.findByOrganisationIdOrderBySortOrderAscNameAsc(organisationId).stream()
+                .collect(Collectors.toMap(VehicleCategoryEntity::getId, VehicleCategoryEntity::getName,
+                        (a, b) -> a));
+    }
+
+    private static boolean matches(VehicleEntity v, String q) {
+        return contains(v.getRegistration(), q) || contains(v.getMake(), q) || contains(v.getModel(), q);
+    }
+
+    private static boolean contains(String value, String q) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(q);
+    }
+}
