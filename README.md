@@ -110,7 +110,7 @@ Each component's README has the full setup, configuration and build instructions
 
 ## Opening in IntelliJ IDEA
 
-Open the repository root (the folder containing the parent `pom.xml`). IntelliJ imports the three Maven modules and detects `apps/web`, `apps/mobile` and `apps/api-client` from their `package.json` files, so everything appears in one project.
+Open the repository root (the folder containing the parent `pom.xml`). IntelliJ imports the three Maven modules and detects `apps/web`, `apps/mobile` and `apps/api-client` from their `apps/package.json` files, so everything appears in one project.
 
 - Project SDK: JDK 17.
 - `node_modules` must be excluded from indexing (IntelliJ normally does this automatically).

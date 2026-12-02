@@ -1,0 +1,13 @@
+{
+  "name": "fms",
+  "private": true,
+  "packageManager": "bun@1.4.6",
+  "workspaces": [
+    "web"
+  ],
+  "scripts": {
+    "web": "bun --filter @fms/web dev",
+    "web:build": "bun --filter @fms/web build",
+    "web:check": "bun --filter @fms/web typecheck"
+  }
+}
