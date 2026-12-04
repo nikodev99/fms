@@ -1,0 +1,60 @@
+@use "../abstracts" as *;
+
+.fms-sider {
+  position: sticky !important;
+  top: 0;
+  height: 100vh;
+  border-inline-end: 1px solid $navy-900;
+
+  .ant-menu-item-group-title {
+    @include overline(11px, 0.06em);
+    color: $slate-400 !important;
+    padding-top: 14px !important;
+  }
+}
+
+.fms-sider-inner {
+  @include flex-column;
+  height: 100%;
+}
+
+.fms-sider-menu {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-inline-end: none !important;
+}
+
+.fms-sider-footer {
+  flex: none;
+  border-top: 1px solid $navy-700;
+  border-inline-end: none !important;
+  padding-block: 4px;
+}
+
+.fms-logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 56px;
+  padding: 0 15px;
+  flex: none;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.fms-logo-text {
+  @include flex-column;
+  line-height: 1.15;
+  color: $white;
+
+  strong {
+    font-size: 15px;
+    letter-spacing: 0.04em;
+  }
+
+  span {
+    font-size: 11px;
+    color: $slate-300;
+  }
+}

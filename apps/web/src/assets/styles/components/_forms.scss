@@ -1,0 +1,51 @@
+@use "../abstracts" as *;
+
+.fms-form-section {
+  @include overline;
+  @include muted(0.6);
+  margin: 4px 0 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid $line;
+}
+
+.fms-form-2col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 16px;
+
+  @include below($bp-phone) {
+    grid-template-columns: 1fr;
+  }
+}
+
+// Label with a link on the right ("Mot de passe" … "Mot de passe oublié ?")
+.fms-label-row {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  gap: 12px;
+}
+
+// Switch followed by a two-line label
+.fms-switch-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+
+  label {
+    @include flex-column;
+    cursor: pointer;
+  }
+
+  small {
+    @include muted;
+    font-size: 13px;
+  }
+}
+
+.fms-center-block {
+  @include flex-column;
+  align-items: center;
+  gap: 16px;
+  padding: 48px 0;
+}

@@ -1,0 +1,15 @@
+@use "assets/styles/base/global";
+
+@use "assets/styles/layout/sidebar";
+@use "assets/styles/layout/header";
+@use "assets/styles/layout/onboarding";
+
+@use "assets/styles/components/forms";
+@use "assets/styles/components/user-menu";
+@use "assets/styles/components/payment-methods";
+@use "assets/styles/components/celebration";
+
+@use "assets/styles/pages/auth";
+@use "assets/styles/pages/plans";
+@use "assets/styles/pages/payment";
+@use "assets/styles/pages/settings";

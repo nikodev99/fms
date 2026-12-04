@@ -1,0 +1,128 @@
+@use "../abstracts" as *;
+
+// Payment confirmed: overlay, drawn check mark, confetti, countdown bar (Celebration.tsx).
+
+.fms-celebrate {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba($page-light, 0.82);
+  backdrop-filter: blur(6px);
+  animation: fms-fade-in 240ms ease-out both;
+  overflow: hidden;
+}
+
+html[data-theme="dark"] .fms-celebrate {
+  background: rgba($page-dark, 0.82);
+}
+
+.fms-celebrate-card {
+  position: relative;
+  width: min(440px, 100%);
+  text-align: center;
+  padding: 36px 28px 30px;
+  border-radius: 16px;
+  background: $surface;
+  box-shadow: 0 20px 60px rgba($navy-800, 0.25);
+  animation: fms-pop 420ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+  overflow: hidden;
+}
+
+.fms-check {
+  width: 88px;
+  height: 88px;
+  margin-bottom: 12px;
+}
+
+%check-stroke {
+  fill: none;
+  stroke: $success;
+}
+
+.fms-check-circle {
+  @extend %check-stroke;
+  stroke-width: 4;
+  stroke-dasharray: 183;
+  stroke-dashoffset: 183;
+  animation: fms-draw 600ms ease-out 150ms forwards;
+}
+
+.fms-check-mark {
+  @extend %check-stroke;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 40;
+  stroke-dashoffset: 40;
+  animation: fms-draw 350ms ease-out 650ms forwards;
+}
+
+.fms-celebrate-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: $brand;
+  transform-origin: left;
+  animation-name: fms-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+.fms-confetti {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+
+  span {
+    position: absolute;
+    top: -20px;
+    animation-name: fms-fall;
+    animation-timing-function: cubic-bezier(0.25, 0.5, 0.5, 1);
+    animation-fill-mode: both;
+  }
+}
+
+@keyframes fms-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes fms-pop {
+  from { opacity: 0; transform: scale(0.85) translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes fms-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes fms-progress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@keyframes fms-fall {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translate3d(var(--drift, 0px), 105vh, 0) rotate(var(--spin, 540deg)); opacity: 0; }
+}
+
+@include reduced-motion {
+  .fms-confetti {
+    display: none;
+  }
+
+  .fms-celebrate,
+  .fms-celebrate-card,
+  .fms-check-circle,
+  .fms-check-mark {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+  }
+}

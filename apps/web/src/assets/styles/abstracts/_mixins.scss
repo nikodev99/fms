@@ -1,0 +1,44 @@
+@use "variables" as *;
+
+/// Rules for screens up to $width.
+@mixin below($width) {
+  @media (max-width: $width) {
+    @content;
+  }
+}
+
+@mixin reduced-motion {
+  @media (prefers-reduced-motion: reduce) {
+    @content;
+  }
+}
+
+@mixin flex-column {
+  display: flex;
+  flex-direction: column;
+}
+
+/// Bordered block on the theme surface (panels, plan cards).
+@mixin surface-card($radius: $radius, $border: $line-soft) {
+  background: $surface;
+  border-radius: $radius;
+  border: 1px solid $border;
+}
+
+/// Small uppercase heading (form sections, menu groups).
+@mixin overline($size: 12px, $spacing: 0.05em) {
+  font-size: $size;
+  font-weight: 600;
+  letter-spacing: $spacing;
+  text-transform: uppercase;
+}
+
+@mixin ellipsis {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@mixin muted($opacity: 0.7) {
+  opacity: $opacity;
+}

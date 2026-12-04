@@ -1,0 +1,113 @@
+@use "../abstracts" as *;
+
+// Sign-in, sign-up, password pages (AuthLayout): brand panel + form.
+
+.fms-auth {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(320px, 440px) 1fr;
+
+  .ant-form-item-label > label {
+    width: 100%;
+  }
+
+  @include below($bp-medium) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.fms-auth-brand {
+  @include flex-column;
+  background: linear-gradient(160deg, $navy-800 0%, $navy-700 55%, $brand 140%);
+  color: $white;
+  padding: 28px 36px;
+  gap: 24px;
+
+  .fms-logo {
+    padding: 0;
+  }
+
+  h1 {
+    font-size: 26px;
+    line-height: 1.3;
+    font-weight: 600;
+    margin: 0 0 24px;
+    text-wrap: balance;
+  }
+
+  ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 14px;
+    color: $slate-200;
+    font-size: 15px;
+  }
+
+  li .anticon {
+    color: $brand-light;
+    margin-inline-end: 8px;
+  }
+
+  @include below($bp-medium) {
+    padding: 18px 20px;
+  }
+}
+
+.fms-auth-brand-body {
+  margin-block: auto;
+}
+
+.fms-auth-brand-foot {
+  font-size: 12px;
+  color: $slate-400;
+}
+
+.fms-auth-brand-body,
+.fms-auth-brand-foot {
+  @include below($bp-medium) {
+    display: none;
+  }
+}
+
+.fms-auth-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 20px;
+
+  @include below($bp-medium) {
+    align-items: flex-start;
+  }
+}
+
+.fms-auth-card {
+  width: 100%;
+  max-width: 460px;
+}
+
+.fms-auth-heading {
+  margin-bottom: 20px;
+
+  h3 {
+    margin-bottom: 4px !important;
+  }
+}
+
+.fms-auth-switch {
+  margin-top: 20px;
+  text-align: center;
+}
+
+.fms-code-intro {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+
+  .anticon {
+    color: $brand;
+    font-size: 18px;
+    margin-top: 2px;
+  }
+}

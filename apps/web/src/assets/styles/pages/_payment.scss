@@ -1,0 +1,72 @@
+@use "../abstracts" as *;
+
+// Payment of a plan (PaymentPage): form on the left, summary on the right.
+
+.fms-pay {
+  max-width: 920px;
+  margin: 0 auto;
+  display: grid;
+  gap: 12px;
+
+  h2 {
+    margin: 0 !important;
+  }
+
+  > .ant-btn-link {
+    justify-self: start;
+  }
+
+  .fms-panel > .ant-btn-primary {
+    margin-top: 8px;
+  }
+}
+
+.fms-pay-grid {
+  display: grid;
+  grid-template-columns: 1fr 300px;
+  gap: 16px;
+  align-items: start;
+
+  @include below($bp-tablet) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.fms-pay-summary {
+  h3 {
+    margin-top: 0;
+  }
+
+  dl {
+    margin: 0;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 10px 12px;
+  }
+
+  dt {
+    @include muted(0.65);
+  }
+
+  dd {
+    margin: 0;
+    text-align: end;
+    font-weight: 600;
+  }
+
+  @include below($bp-tablet) {
+    order: -1;
+  }
+}
+
+.fms-pay-amount {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fms-pay-security {
+  @include muted;
+  margin: 12px 0 0;
+  font-size: 12px;
+  text-align: center;
+}

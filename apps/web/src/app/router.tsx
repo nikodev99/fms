@@ -1,0 +1,153 @@
+import { Outlet, createRootRoute, createRoute, createRouter, redirect } from "@tanstack/react-router";
+import { z } from "zod";
+import { AppShell } from "./layout/AppShell";
+//import { VehiclesPage } from "../features/vehicles/VehiclesPage";
+import { ComingSoonPage } from "../features/placeholder/ComingSoonPage";
+//import { VEHICLE_STATUSES } from "../features/vehicles/types";
+//import { AuthLayout } from "../features/auth/AuthLayout";
+//import { LoginPage } from "../features/auth/LoginPage";
+//import { SignupPage } from "../features/auth/SignupPage";
+//import { VerifyEmailPage } from "../features/auth/VerifyEmailPage";
+//import { ForgotPasswordPage, ResetPasswordPage } from "../features/auth/PasswordPages";
+//import { OnboardingLayout, PendingPage } from "../features/onboarding/OnboardingLayout";
+//import { ChoosePlanPage } from "../features/onboarding/ChoosePlanPage";
+//import { PaymentPage } from "../features/onboarding/PaymentPage";
+//import { SettingsPage } from "../features/settings/SettingsPage";
+//import { getSession, restoreSession } from "@/lib/session";
+
+/** Validates search params with zod; invalid values are dropped instead of crashing the page. */
+function searchOf<T extends z.ZodType<object>>(schema: T) {
+    return (search: Record<string, unknown>): z.output<T> => {
+        const parsed = schema.safeParse(search);
+        return parsed.success ? parsed.data : schema.parse({});
+    };
+}
+
+/** Signed-in areas. The first call waits for the refresh cookie to be tried (page load). */
+/*async function requireSession({ location }: { location: { href: string } }) {
+    await restoreSession();
+    if (!getSession().me) {
+        throw redirect({ to: "/connexion", search: { redirect: location.href } });
+    }
+}*/
+
+/** Sign-in pages make no sense once signed in. */
+/*async function redirectIfSignedIn() {
+    await restoreSession();
+    if (getSession().me) {
+        throw redirect({ to: "/" });
+    }
+}*/
+
+const rootRoute = createRootRoute({ component: Outlet });
+
+// ---------------------------------------------------------------- public: sign-in, sign-up, forgotten password
+/*const publicLayout = createRoute({
+    getParentRoute: () => rootRoute,
+    id: "public",
+    component: AuthLayout,
+    beforeLoad: redirectIfSignedIn,
+});*/
+
+/*const loginRoute = createRoute({
+    getParentRoute: () => publicLayout,
+    path: "/connexion",
+    validateSearch: searchOf(z.object({ redirect: z.string().optional() })),
+    component: LoginPage,
+});*/
+
+// ---------------------------------------------------------------- e-mail links: work signed in or not
+//const neutralLayout = createRoute({ getParentRoute: () => rootRoute, id: "neutral", component: AuthLayout });
+const tokenSearch = searchOf(z.object({ token: z.string().optional() }));
+
+// ---------------------------------------------------------------- signed in, before the subscription exists
+/*const onboardingLayout = createRoute({
+    getParentRoute: () => rootRoute,
+    id: "onboarding",
+    component: OnboardingLayout,
+    beforeLoad: requireSession,
+});*/
+
+/*const paymentRoute = createRoute({
+    getParentRoute: () => onboardingLayout,
+    path: "/abonnement/paiement",
+    validateSearch: searchOf(z.object({
+        plan: z.string().default(""),
+        cycle: z.enum(["MONTHLY", "QUARTERLY", "SEMI_ANNUAL", "ANNUAL"]).default("MONTHLY"),
+    })),
+    component: PaymentPage,
+});*/
+
+// ---------------------------------------------------------------- the application
+const appLayout = createRoute({
+    getParentRoute: () => rootRoute,
+    id: "app",
+    component: AppShell,
+    //beforeLoad: requireSession,
+});
+
+/** Modules not built yet: same entries as the desktop menu, with a "coming soon" page. */
+function comingSoon<P extends string>(path: P, labelKey: string) {
+    return createRoute({
+        getParentRoute: () => appLayout,
+        path,
+        component: () => <ComingSoonPage labelKey={labelKey} />,
+    });
+}
+
+/** Filters live in the URL: shareable, kept on reload, typed and validated. */
+/*const vehiclesRoute = createRoute({
+    getParentRoute: () => appLayout,
+    path: "/vehicles",
+    validateSearch: searchOf(z.object({ q: z.string().optional(), status: z.enum(VEHICLE_STATUSES).optional() })),
+    component: VehiclesPage,
+});*/
+
+/*const settingsRoute = createRoute({
+    getParentRoute: () => appLayout,
+    path: "/settings",
+    validateSearch: searchOf(z.object({ tab: z.enum(["security", "subscription"]).optional() })),
+    component: SettingsPage,
+});*/
+
+const routeTree = rootRoute.addChildren([
+    /*publicLayout.addChildren([
+        loginRoute,
+        createRoute({ getParentRoute: () => publicLayout, path: "/inscription", component: SignupPage }),
+        createRoute({ getParentRoute: () => publicLayout, path: "/mot-de-passe/oublie", component: ForgotPasswordPage }),
+    ]),
+    neutralLayout.addChildren([
+        createRoute({ getParentRoute: () => neutralLayout, path: "/inscription/confirmer", validateSearch: tokenSearch,
+            component: VerifyEmailPage }),
+        createRoute({ getParentRoute: () => neutralLayout, path: "/mot-de-passe/nouveau", validateSearch: tokenSearch,
+            component: ResetPasswordPage }),
+    ]),
+    onboardingLayout.addChildren([
+        createRoute({ getParentRoute: () => onboardingLayout, path: "/abonnement/choisir", component: ChoosePlanPage }),
+        paymentRoute,
+        createRoute({ getParentRoute: () => onboardingLayout, path: "/abonnement/en-attente", component: PendingPage }),
+    ]),*/
+    appLayout.addChildren([
+        comingSoon("/", "nav.dashboard"),
+        comingSoon("/cash", "nav.cash"),
+        comingSoon("/collections", "nav.collections"),
+        comingSoon("/transactions", "nav.transactions"),
+        //vehiclesRoute,
+        comingSoon("/drivers", "nav.drivers"),
+        comingSoon("/maintenance", "nav.maintenance"),
+        comingSoon("/documents", "nav.documents"),
+        comingSoon("/accounts", "nav.accounts"),
+        comingSoon("/payroll", "nav.payroll"),
+        comingSoon("/loans", "nav.loans"),
+        comingSoon("/reports", "nav.reports"),
+        //settingsRoute,
+    ]),
+]);
+
+export const router = createRouter({ routeTree, defaultPreload: "intent" });
+
+declare module "@tanstack/react-router" {
+    interface Register {
+        router: typeof router;
+    }
+}

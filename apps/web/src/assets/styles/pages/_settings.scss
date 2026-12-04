@@ -1,0 +1,17 @@
+@use "../abstracts" as *;
+
+// Settings › Security: two-step verification card.
+
+.fms-2fa {
+  display: flex;
+  gap: 16px;
+}
+
+.fms-2fa-icon {
+  font-size: 28px;
+  color: $brand;
+}
+
+.fms-2fa-body {
+  flex: 1;
+}

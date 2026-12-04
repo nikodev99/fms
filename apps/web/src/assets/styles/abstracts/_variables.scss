@@ -1,0 +1,35 @@
+// Values shared by the partials. Theme colours of antd components stay in app/theme.tsx (desktop palette); these
+// are the few brand values the custom layout needs.
+
+// Brand
+$brand: #1d5bb8;
+$brand-light: #6ea4ea;
+$navy-900: #0b2240;
+$navy-800: #0f2a4a;
+$navy-700: #163659;
+$slate-400: #6f88a8;
+$slate-300: #8ea4c2;
+$slate-200: #bccadd;
+$success: #12805c;
+$white: #ffffff;
+$page-light: #f4f6f9;
+$page-dark: #11151c;
+
+// Neutral lines and tints that work on light and dark themes
+$line: rgba(127, 127, 127, 0.18);
+$line-soft: rgba(127, 127, 127, 0.15);
+$line-strong: rgba(127, 127, 127, 0.22);
+$tint: rgba(127, 127, 127, 0.1);
+
+// Surfaces follow the antd theme (light / dark)
+$surface: var(--ant-color-bg-container, #{$white});
+
+// Shape
+$radius: 8px;
+$radius-lg: 10px;
+
+// Breakpoints (max-width)
+$bp-phone: 520px;
+$bp-small: 640px;
+$bp-tablet: 760px;
+$bp-medium: 860px;

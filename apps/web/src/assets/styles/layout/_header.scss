@@ -1,0 +1,51 @@
+@use "../abstracts" as *;
+
+// Header of the application shell, content area, panels and toolbars.
+
+.fms-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  border-bottom: 1px solid $line;
+}
+
+.fms-page-title {
+  @include ellipsis;
+  margin: 0 !important;
+  font-size: 17px !important;
+  font-weight: 600 !important;
+}
+
+.fms-header-right {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fms-env-tag {
+  margin-inline-end: 0 !important;
+  font-weight: 600;
+}
+
+.fms-content {
+  padding: 20px;
+  min-width: 0;
+}
+
+.fms-panel {
+  @include surface-card;
+  padding: 16px;
+}
+
+.fms-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
