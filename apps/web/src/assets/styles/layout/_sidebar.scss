@@ -43,6 +43,13 @@
   white-space: nowrap;
 }
 
+// <img> or fallback <svg>; its size comes from the width/height attributes unless a layout overrides it
+.fms-logo-mark {
+  display: block;
+  flex: none;
+  object-fit: contain;
+}
+
 .fms-logo-text {
   @include flex-column;
   line-height: 1.15;

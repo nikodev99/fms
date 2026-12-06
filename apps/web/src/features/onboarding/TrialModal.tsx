@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { billingApi, type BillingCycle, type BillingOptions, type PaymentMethod, type PlanView, MOBILE_MONEY } from "./api";
 import { PaymentMethodField } from "./PaymentMethodField";
-import { priceLabel } from "./planContent";
+import { priceLabel } from "./planContent.ts";
 import { ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { t } from "@/i18n/t";

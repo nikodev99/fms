@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, post, put } from "@/lib/api.ts";
-import type { Vehicle, VehicleCategory, VehicleRequest, VehicleStatus } from "./types";
+import type { Vehicle, VehicleCategory, VehicleRequest, VehicleStatus } from "./types.ts";
 
 export interface VehicleFilters {
     q?: string;

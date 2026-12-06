@@ -6,7 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { billingApi, useBillingOptions, usePlans, MOBILE_MONEY, type CheckoutView, type PaymentMethod } from "./api";
 import { PaymentMethodField } from "./PaymentMethodField";
 import { Celebration } from "./Celebration";
-import { priceLabel } from "./planContent";
+import { priceLabel } from "./planContent.ts";
 import { ApiError } from "@/lib/api.ts";
 import { errorMessage } from "@/lib/errors.ts";
 import { t } from "@/i18n/t.ts";

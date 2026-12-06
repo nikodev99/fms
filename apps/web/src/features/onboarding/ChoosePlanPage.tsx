@@ -3,7 +3,7 @@ import { Alert, Button, Result, Segmented, Skeleton, Tag, Typography } from "ant
 import { CheckOutlined, GiftOutlined } from "@ant-design/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { useBillingOptions, useCurrentSubscription, usePlans, type BillingCycle } from "./api";
-import { ESSENTIALS, addedFeatures, limitLines, priceLabel, pricedCycles } from "./planContent";
+import { ESSENTIALS, addedFeatures, limitLines, priceLabel, pricedCycles } from "./planContent.ts";
 import { TrialModal } from "./TrialModal";
 import { errorMessage } from "@/lib/errors.ts";
 import { t } from "@/i18n/t.ts";

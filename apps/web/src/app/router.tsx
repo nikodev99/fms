@@ -3,7 +3,7 @@ import { z } from "zod";
 import { AppShell } from "./layout/AppShell";
 import { VehiclesPage } from "../features/vehicles/VehiclesPage";
 import { ComingSoonPage } from "../features/placeholder/ComingSoonPage";
-import { VEHICLE_STATUSES } from "../features/vehicles/types";
+import { VEHICLE_STATUSES } from "../features/vehicles/types.ts";
 import { AuthLayout } from "../features/auth/AuthLayout";
 import { LoginPage } from "../features/auth/LoginPage";
 import { SignupPage } from "../features/auth/SignupPage";

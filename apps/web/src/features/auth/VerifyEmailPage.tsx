@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button, Result, Spin } from "antd";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { verifySignupOnce } from "./api";
+import { verifySignupOnce } from "./api.ts";
 import { applySignIn } from "@/lib/session";
 import { ApiError } from "@/lib/api";
 import { t } from "@/i18n/t";

@@ -13,7 +13,7 @@ import {
     type PaymentMethod,
 } from "../onboarding/api";
 import { PaymentMethodField } from "../onboarding/PaymentMethodField";
-import { priceLabel } from "../onboarding/planContent";
+import { priceLabel } from "../onboarding/planContent.ts";
 import { ApiError } from "@/lib/api.ts";
 import { errorMessage } from "@/lib/errors.ts";
 import { formatDate } from "@/lib/format.ts";

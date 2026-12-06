@@ -7,13 +7,13 @@ import {
     SunOutlined,
 } from "@ant-design/icons";
 import { Outlet, useRouter, useRouterState } from "@tanstack/react-router";
-import { NAV_ITEMS, SECTIONS, navItemFor, type NavItem } from "../navigation";
-import { useSidebarCollapse } from "../useSidebarCollapse";
+import { NAV_ITEMS, SECTIONS, navItemFor, type NavItem } from "../navigation.tsx";
+import { useSidebarCollapse } from "../useSidebarCollapse.ts";
 import { useThemeMode, type ThemeMode } from "../theme";
 import { SubscriptionBadge } from "./SubscriptionBadge";
 import { UserMenu } from "./UserMenu";
 import { SubscriptionGate } from "../SubscriptionGate";
-import { useRequireSession } from "../useRequireSession";
+import { useRequireSession } from "../useRequireSession.ts";
 import { t } from "@/i18n/t.ts";
 import { Logo } from "./Logo";
 

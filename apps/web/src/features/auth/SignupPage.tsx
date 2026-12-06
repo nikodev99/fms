@@ -6,7 +6,7 @@ import { Alert, App, Button, Form, Input, Result, Typography } from "antd";
 import { MailOutlined } from "@ant-design/icons";
 import { Link } from "@tanstack/react-router";
 import { AuthHeading } from "./AuthLayout";
-import { authApi } from "./api";
+import { authApi } from "./api.ts";
 import { applyServerErrors } from "@/lib/forms.ts";
 import { errorMessage } from "@/lib/errors";
 import { useCountdown } from "@/lib/useCountdown";

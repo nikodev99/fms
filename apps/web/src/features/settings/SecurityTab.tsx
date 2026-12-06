@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Alert, App, Button, Descriptions, Input, Modal, Space, Tag, Typography } from "antd";
 import { SafetyCertificateOutlined } from "@ant-design/icons";
 import { CodeStep } from "../auth/CodeStep";
-import { meApi } from "../auth/api";
+import { meApi } from "../auth/api.ts";
 import { updateMe, useSession, type CodeChallenge } from "@/lib/session.ts";
 import { ApiError } from "@/lib/api.ts";
 import { errorMessage } from "@/lib/errors.ts";

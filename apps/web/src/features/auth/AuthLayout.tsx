@@ -10,7 +10,8 @@ export function AuthLayout() {
     return (
         <div className="fms-auth">
             <aside className="fms-auth-brand">
-                <Logo collapsed={false} />
+                {/* 44 px beside the form, 34 px when the panel becomes a band above it (_auth.scss, $bp-medium) */}
+                <Logo collapsed={false} size={44} sizes="(max-width: 860px) 34px, 44px" />
                 <div className="fms-auth-brand-body">
                     <h1>{t("auth.brand.tagline")}</h1>
                     <ul>

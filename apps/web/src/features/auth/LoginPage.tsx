@@ -6,7 +6,7 @@ import { Alert, Button, Form, Input, Typography } from "antd";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { AuthHeading } from "./AuthLayout";
 import { CodeStep } from "./CodeStep";
-import { authApi } from "./api";
+import { authApi } from "./api.ts";
 import { applySignIn, type CodeChallenge, type SignInView } from "@/lib/session";
 import { errorMessage } from "@/lib/errors";
 import { t } from "@/i18n/t";
