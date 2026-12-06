@@ -7,9 +7,9 @@ import {
     SunOutlined,
 } from "@ant-design/icons";
 import { Outlet, useRouter, useRouterState } from "@tanstack/react-router";
-import { NAV_ITEMS, SECTIONS, navItemFor, type NavItem } from "@/app/navigation";
-import { useSidebarCollapse } from "@/app/useSidebarCollapse";
-import { useThemeMode, type ThemeMode } from "@/app/theme";
+import { NAV_ITEMS, SECTIONS, navItemFor, type NavItem } from "../navigation";
+import { useSidebarCollapse } from "../useSidebarCollapse";
+import { useThemeMode, type ThemeMode } from "../theme";
 import { SubscriptionBadge } from "./SubscriptionBadge";
 import { UserMenu } from "./UserMenu";
 import { SubscriptionGate } from "../SubscriptionGate";

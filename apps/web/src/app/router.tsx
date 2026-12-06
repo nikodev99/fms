@@ -4,16 +4,16 @@ import { AppShell } from "./layout/AppShell";
 //import { VehiclesPage } from "../features/vehicles/VehiclesPage";
 import { ComingSoonPage } from "../features/placeholder/ComingSoonPage";
 //import { VEHICLE_STATUSES } from "../features/vehicles/types";
-//import { AuthLayout } from "../features/auth/AuthLayout";
-//import { LoginPage } from "../features/auth/LoginPage";
-//import { SignupPage } from "../features/auth/SignupPage";
-//import { VerifyEmailPage } from "../features/auth/VerifyEmailPage";
-//import { ForgotPasswordPage, ResetPasswordPage } from "../features/auth/PasswordPages";
-//import { OnboardingLayout, PendingPage } from "../features/onboarding/OnboardingLayout";
-//import { ChoosePlanPage } from "../features/onboarding/ChoosePlanPage";
-//import { PaymentPage } from "../features/onboarding/PaymentPage";
+import { AuthLayout } from "../features/auth/AuthLayout";
+import { LoginPage } from "../features/auth/LoginPage";
+import { SignupPage } from "../features/auth/SignupPage";
+import { VerifyEmailPage } from "../features/auth/VerifyEmailPage";
+import { ForgotPasswordPage, ResetPasswordPage } from "../features/auth/PasswordPages";
+import { OnboardingLayout, PendingPage } from "../features/onboarding/OnboardingLayout";
+import { ChoosePlanPage } from "../features/onboarding/ChoosePlanPage";
+import { PaymentPage } from "../features/onboarding/PaymentPage";
 //import { SettingsPage } from "../features/settings/SettingsPage";
-//import { getSession, restoreSession } from "@/lib/session";
+import { getSession, restoreSession } from "@/lib/session";
 
 /** Validates search params with zod; invalid values are dropped instead of crashing the page. */
 function searchOf<T extends z.ZodType<object>>(schema: T) {
@@ -24,51 +24,51 @@ function searchOf<T extends z.ZodType<object>>(schema: T) {
 }
 
 /** Signed-in areas. The first call waits for the refresh cookie to be tried (page load). */
-/*async function requireSession({ location }: { location: { href: string } }) {
+async function requireSession({ location }: { location: { href: string } }) {
     await restoreSession();
     if (!getSession().me) {
         throw redirect({ to: "/connexion", search: { redirect: location.href } });
     }
-}*/
+}
 
 /** Sign-in pages make no sense once signed in. */
-/*async function redirectIfSignedIn() {
+async function redirectIfSignedIn() {
     await restoreSession();
     if (getSession().me) {
         throw redirect({ to: "/" });
     }
-}*/
+}
 
 const rootRoute = createRootRoute({ component: Outlet });
 
 // ---------------------------------------------------------------- public: sign-in, sign-up, forgotten password
-/*const publicLayout = createRoute({
+const publicLayout = createRoute({
     getParentRoute: () => rootRoute,
     id: "public",
     component: AuthLayout,
     beforeLoad: redirectIfSignedIn,
-});*/
+});
 
-/*const loginRoute = createRoute({
+const loginRoute = createRoute({
     getParentRoute: () => publicLayout,
     path: "/connexion",
     validateSearch: searchOf(z.object({ redirect: z.string().optional() })),
     component: LoginPage,
-});*/
+});
 
 // ---------------------------------------------------------------- e-mail links: work signed in or not
-//const neutralLayout = createRoute({ getParentRoute: () => rootRoute, id: "neutral", component: AuthLayout });
+const neutralLayout = createRoute({ getParentRoute: () => rootRoute, id: "neutral", component: AuthLayout });
 const tokenSearch = searchOf(z.object({ token: z.string().optional() }));
 
 // ---------------------------------------------------------------- signed in, before the subscription exists
-/*const onboardingLayout = createRoute({
+const onboardingLayout = createRoute({
     getParentRoute: () => rootRoute,
     id: "onboarding",
     component: OnboardingLayout,
     beforeLoad: requireSession,
-});*/
+});
 
-/*const paymentRoute = createRoute({
+const paymentRoute = createRoute({
     getParentRoute: () => onboardingLayout,
     path: "/abonnement/paiement",
     validateSearch: searchOf(z.object({
@@ -76,7 +76,7 @@ const tokenSearch = searchOf(z.object({ token: z.string().optional() }));
         cycle: z.enum(["MONTHLY", "QUARTERLY", "SEMI_ANNUAL", "ANNUAL"]).default("MONTHLY"),
     })),
     component: PaymentPage,
-});*/
+});
 
 // ---------------------------------------------------------------- the application
 const appLayout = createRoute({
@@ -111,7 +111,7 @@ function comingSoon<P extends string>(path: P, labelKey: string) {
 });*/
 
 const routeTree = rootRoute.addChildren([
-    /*publicLayout.addChildren([
+    publicLayout.addChildren([
         loginRoute,
         createRoute({ getParentRoute: () => publicLayout, path: "/inscription", component: SignupPage }),
         createRoute({ getParentRoute: () => publicLayout, path: "/mot-de-passe/oublie", component: ForgotPasswordPage }),
@@ -126,7 +126,7 @@ const routeTree = rootRoute.addChildren([
         createRoute({ getParentRoute: () => onboardingLayout, path: "/abonnement/choisir", component: ChoosePlanPage }),
         paymentRoute,
         createRoute({ getParentRoute: () => onboardingLayout, path: "/abonnement/en-attente", component: PendingPage }),
-    ]),*/
+    ]),
     appLayout.addChildren([
         comingSoon("/", "nav.dashboard"),
         comingSoon("/cash", "nav.cash"),
