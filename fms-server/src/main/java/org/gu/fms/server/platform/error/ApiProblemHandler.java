@@ -1,12 +1,14 @@
-package org.gu.fms.server.error;
+package org.gu.fms.server.platform.error;
 
 import org.gu.fms.domain.common.FieldError;
 import org.gu.fms.domain.common.ValidationException;
+import org.gu.fms.server.account.AuthException;
+import org.gu.fms.server.billing.BillingUnavailableException;
+import org.gu.fms.server.platform.security.PasswordHasher;
 import org.gu.fms.server.tenant.NoTenantException;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.HttpStatusCode;
-import org.springframework.http.ProblemDetail;
+import org.springframework.http.*;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -53,6 +55,40 @@ public class ApiProblemHandler {
     @ExceptionHandler(NoTenantException.class)
     ProblemDetail noTenant(NoTenantException e) {
         return problem(HttpStatus.UNAUTHORIZED, "authentication_required", "Authentication required", e.getMessage());
+    }
+
+    @ExceptionHandler(AuthException.class)
+    ResponseEntity<ProblemDetail> auth(AuthException e) {
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(e.status());
+        Object retryAfter = e.properties().get("retryAfterSeconds");
+        if (retryAfter != null) {
+            response.header(HttpHeaders.RETRY_AFTER, retryAfter.toString());
+        }
+        return response.body(problem(e));
+    }
+
+    /** Body of a sign-in refusal; also used by AuthController when it must add a header (cleared cookie). */
+    public static ProblemDetail problem(AuthException e) {
+        ProblemDetail p = problem(HttpStatusCode.valueOf(e.status()), e.code(), e.code().replace('_', ' '),
+                e.getMessage());
+        e.properties().forEach(p::setProperty);
+        return p;
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    ProblemDetail accessDenied(AccessDeniedException e) {
+        return problem(HttpStatus.FORBIDDEN, "access_denied", "Access denied", "Your role does not allow this operation");
+    }
+
+    @ExceptionHandler(PasswordHasher.ServerBusyException.class)
+    ResponseEntity<ProblemDetail> busy(PasswordHasher.ServerBusyException e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header(HttpHeaders.RETRY_AFTER, "5")
+                .body(problem(HttpStatus.SERVICE_UNAVAILABLE, "server_busy", "Server busy", "Try again in a few seconds"));
+    }
+
+    @ExceptionHandler(BillingUnavailableException.class)
+    ProblemDetail billingUnavailable(BillingUnavailableException e) {
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, "payment_unavailable", "Payment unavailable", e.getMessage());
     }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})

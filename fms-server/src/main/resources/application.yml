@@ -30,6 +30,69 @@ spring:
     virtual:
       enabled: true
 
+  # Outbox e-mails. Production: an SMTP relay with STARTTLS (FMS_MAIL_*). Dev: Mailpit (application-dev.yml).
+  mail:
+    host: ${FMS_MAIL_HOST:localhost}
+    port: ${FMS_MAIL_PORT:587}
+    username: ${FMS_MAIL_USER:}
+    password: ${FMS_MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${FMS_MAIL_AUTH:true}
+          starttls:
+            enabled: true
+            required: true
+          connectiontimeout: 10000
+          timeout: 10000
+          writetimeout: 10000
+
+# ---------------------------------------------------------------- background jobs (JobRunr)
+# Jobs are stored in PostgreSQL (schema jobrunr, created by Flyway V3; JobRunr creates and upgrades its tables there).
+# Every instance processes jobs; each job runs on one instance at a time. Recurring jobs: platform/jobs/*Job.
+
+jobrunr:
+  database:
+    table-prefix: "jobrunr."
+  background-job-server:
+    enabled: true
+    worker-count: 4
+    poll-interval-in-seconds: 5
+  jobs:
+    default-number-of-retries: 4
+    retry-back-off-time-seed: 8
+  dashboard:
+    enabled: ${FMS_JOBS_DASHBOARD:false}  # never exposed to the internet (JobsDashboardGuard)
+    port: ${FMS_JOBS_DASHBOARD_PORT:8000}
+    username: ${FMS_JOBS_DASHBOARD_USER:}
+    password: ${FMS_JOBS_DASHBOARD_PASSWORD:}
+  miscellaneous:
+    allow-anonymous-data-usage: false
+
+# ---------------------------------------------------------------- FMS
+fms:
+  web:
+    base-url: ${FMS_WEB_URL}              # links in e-mails, e.g. https://app.<domain>
+  mail:
+    from: ${FMS_MAIL_FROM}                # e.g. "FMS <no-reply@<domain>>"
+  security:
+    jwt-secret: ${FMS_JWT_SECRET:}        # OpenSSL rand -base64 48 ; the server refuses to start without it
+    token-secret: ${FMS_TOKEN_SECRET:}    # another one, different
+    access-token-ttl: 15m
+    refresh-token-ttl: 7d
+    session-max-age: 30d
+    refresh-reuse-grace: 30s
+    cookie-secure: true
+    password-hash-concurrency: 4
+    signup-link-ttl: 24h
+    password-reset-ttl: 1h
+    code-ttl: 10m
+    code-max-attempts: 5
+    code-max-sends: 4
+    resend-delay: 60s
+  billing:
+    payment-methods: [ MTN_MOMO, AIRTEL_MONEY, CARD ]
+
 # ---------------------------------------------------------------- GU Subscription
 # Only features that the code gates are listed (see saas/gu-subscription-library.md).
 # Prices are not set yet: invoices fail with price_not_found until they are added.

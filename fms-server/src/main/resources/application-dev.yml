@@ -2,7 +2,35 @@
 fms:
   dev:
     organisation-name: "Organisation de demo"
+    owner-email: proprietaire@fms.local
+    owner-password: demo-fms-2026
+  web:
+    base-url: http://localhost:5173
+  mail:
+    from: "FMS (dev) <no-reply@fms.local>"
+  security:
+    # DEV ONLY keys, public in the repository. Production reads FMS_JWT_SECRET / FMS_TOKEN_SECRET.
+    jwt-secret: 1mBMc+9ey2Ikh5lu6xX8vBbI9sCv6kkdX/bWqdna6XP5B6jE9OgTddo2QL/dTTqZ
+    token-secret: FnAChCtOvH49ixj0plFLcIEIvhSFaio4R052f3WRGlM5OvaO8/GI3aZy5982nWd3
+    cookie-secure: false
 
 logging:
   level:
     com.globalunderscore: DEBUG
+
+spring:
+  mail:
+    host: localhost
+    port: 1025
+    properties:
+      mail:
+        smtp:
+          auth: false
+          starttls:
+            enabled: false
+            required: false
+
+
+jobrunr:
+  dashboard:
+    enabled: true

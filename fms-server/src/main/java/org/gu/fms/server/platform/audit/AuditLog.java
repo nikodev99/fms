@@ -1,49 +1,43 @@
 package org.gu.fms.server.platform.audit;
 
 import org.gu.fms.server.tenant.TenantContext;
-import org.springframework.jdbc.core.simple.JdbcClient;
+import org.gu.fms.server.platform.audit.AuditLogEntity.Action;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Clock;
+
 /**
- * Writes the immutable audit journal (table audit_log, protected by a trigger). Must be called inside the
+ * Writes the immutable audit journal ({@link AuditLogEntity}, protected by a trigger). Must be called inside the
  * transaction of the change, so the change and its trace are committed or rolled back together.
  */
 @Component
 public class AuditLog {
 
-    private static final String INSERT = """
-            insert into audit_log (organisation_id, entity_type, entity_id, action, actor, reason, before_data, after_data)
-            values (:organisationId, :entityType, :entityId, :action, :actor, :reason,
-                    cast(:before as jsonb), cast(:after as jsonb))
-            """;
-
-    private final JdbcClient jdbc;
+    private final AuditLogRepository repository;
     private final JsonMapper json;
+    private final Clock clock;
 
-    public AuditLog(JdbcClient jdbc, JsonMapper json) {
-        this.jdbc = jdbc;
+    public AuditLog(AuditLogRepository repository, JsonMapper json, Clock clock) {
+        this.repository = repository;
         this.json = json;
+        this.clock = clock;
     }
 
     public void created(String entityType, long entityId, Object after) {
-        write(entityType, entityId, "CREATE", null, null, after);
+        write(entityType, entityId, Action.CREATE, null, null, after);
     }
 
     public void updated(String entityType, long entityId, Object before, Object after, String reason) {
-        write(entityType, entityId, "UPDATE", reason, before, after);
+        write(entityType, entityId, Action.UPDATE, reason, before, after);
     }
 
-    private void write(String entityType, long entityId, String action, String reason, Object before, Object after) {
-        jdbc.sql(INSERT)
-                .param("organisationId", TenantContext.requireOrganisationId())
-                .param("entityType", entityType)
-                .param("entityId", entityId)
-                .param("action", action)
-                .param("actor", TenantContext.actor())
-                .param("reason", reason)
-                .param("before", before == null ? null : json.writeValueAsString(before))
-                .param("after", after == null ? null : json.writeValueAsString(after))
-                .update();
+    private void write(String entityType, long entityId, Action action, String reason, Object before, Object after) {
+        repository.save(new AuditLogEntity(TenantContext.requireOrganisationId(), entityType, entityId, action,
+                TenantContext.actor(), reason, toJson(before), toJson(after), clock.instant()));
+    }
+
+    private String toJson(Object value) {
+        return value == null ? null : json.writeValueAsString(value);
     }
 }

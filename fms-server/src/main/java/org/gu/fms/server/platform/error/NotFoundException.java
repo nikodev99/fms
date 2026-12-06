@@ -1,4 +1,4 @@
-package org.gu.fms.server.error;
+package org.gu.fms.server.platform.error;
 
 /** Unknown id, or an id that belongs to another organisation (both answer 404, never 403, to avoid leaking ids). */
 public class NotFoundException extends RuntimeException {

@@ -26,6 +26,10 @@
         <java.version>25</java.version>
         <fms.version>1.0.0</fms.version>
         <gu-subscription.version>1.0.0</gu-subscription.version>
+        <!-- Argon2 password hashing (Spring Security's Argon2PasswordEncoder needs it); keep it up to date -->
+        <bouncycastle.version>1.87</bouncycastle.version>
+        <!-- Background jobs; not managed by Spring Boot. Its tables follow the version (JobRunr migrates them) -->
+        <jobrunr.version>9.1.0</jobrunr.version>
     </properties>
 
     <dependencies>
@@ -67,6 +71,38 @@
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
             <scope>runtime</scope>
+        </dependency>
+
+        <!-- Sign-in: Spring Security, JWT access tokens (Nimbus), Argon2id password hashes -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-oauth2-resource-server</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-oauth2-jose</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk18on</artifactId>
+            <version>${bouncycastle.version}</version>
+        </dependency>
+
+        <!-- Background jobs, clustered through PostgreSQL (schema quartz, migration V3) -->
+        <dependency>
+            <groupId>org.jobrunr</groupId>
+            <artifactId>jobrunr-spring-boot-4-starter</artifactId>
+            <version>${jobrunr.version}</version>
+        </dependency>
+
+        <!-- E-mails of the outbox (verification links, codes, notifications) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
         </dependency>
 
         <dependency>

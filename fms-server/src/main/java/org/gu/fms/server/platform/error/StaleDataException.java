@@ -1,4 +1,4 @@
-package org.gu.fms.server.error;
+package org.gu.fms.server.platform.error;
 
 /** Optimistic lock: the record changed since the client loaded it. The client must reload before saving again. */
 public class StaleDataException extends RuntimeException {

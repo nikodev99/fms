@@ -1,11 +1,12 @@
 package org.gu.fms.server.tenant;
 
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
- * Organisation (tenant) and actor of the current request. Filled by a servlet filter, cleared after the request:
- * today the dev stub ({@link DevTenantFilter}), later the JWT authentication filter. Business code only calls
- * {@link #requireOrganisationId()} and never reads an organization id from the request body or URL.
+ * Organisation (tenant) and actor of the current request. Filled from the access token by
+ * {@code TenantContextFilter}, cleared after the request. Business code only calls {@link #requireOrganisationId()}
+ * and never reads an organisation id from the request body or URL.
  */
 public final class TenantContext {
 
@@ -37,7 +38,25 @@ public final class TenantContext {
         return c.organisationId();
     }
 
-    /** Who performs the operation, for the audit journal ({@code dev}, later {@code user:42}). */
+    /**
+     * Runs {@code work} for an organisation that has no request context yet (sign-up verification, jobs), then
+     * restores whatever context was there before.
+     */
+    public static <T> T callAs(long organisationId, String actor, Supplier<T> work) {
+        Current previous = CURRENT.get();
+        CURRENT.set(new Current(organisationId, actor));
+        try {
+            return work.get();
+        } finally {
+            if (previous == null) {
+                CURRENT.remove();
+            } else {
+                CURRENT.set(previous);
+            }
+        }
+    }
+
+    /** Who performs the operation, for the audit journal ({@code user:42}, {@code system}). */
     public static String actor() {
         Current c = CURRENT.get();
         return c == null ? "system" : c.actor();
