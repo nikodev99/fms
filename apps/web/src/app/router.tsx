@@ -1,9 +1,9 @@
 import { Outlet, createRootRoute, createRoute, createRouter, redirect } from "@tanstack/react-router";
 import { z } from "zod";
 import { AppShell } from "./layout/AppShell";
-//import { VehiclesPage } from "../features/vehicles/VehiclesPage";
+import { VehiclesPage } from "../features/vehicles/VehiclesPage";
 import { ComingSoonPage } from "../features/placeholder/ComingSoonPage";
-//import { VEHICLE_STATUSES } from "../features/vehicles/types";
+import { VEHICLE_STATUSES } from "../features/vehicles/types";
 import { AuthLayout } from "../features/auth/AuthLayout";
 import { LoginPage } from "../features/auth/LoginPage";
 import { SignupPage } from "../features/auth/SignupPage";
@@ -12,7 +12,7 @@ import { ForgotPasswordPage, ResetPasswordPage } from "../features/auth/Password
 import { OnboardingLayout, PendingPage } from "../features/onboarding/OnboardingLayout";
 import { ChoosePlanPage } from "../features/onboarding/ChoosePlanPage";
 import { PaymentPage } from "../features/onboarding/PaymentPage";
-//import { SettingsPage } from "../features/settings/SettingsPage";
+import { SettingsPage } from "../features/settings/SettingsPage";
 import { getSession, restoreSession } from "@/lib/session";
 
 /** Validates search params with zod; invalid values are dropped instead of crashing the page. */
@@ -96,19 +96,19 @@ function comingSoon<P extends string>(path: P, labelKey: string) {
 }
 
 /** Filters live in the URL: shareable, kept on reload, typed and validated. */
-/*const vehiclesRoute = createRoute({
+const vehiclesRoute = createRoute({
     getParentRoute: () => appLayout,
     path: "/vehicles",
     validateSearch: searchOf(z.object({ q: z.string().optional(), status: z.enum(VEHICLE_STATUSES).optional() })),
     component: VehiclesPage,
-});*/
+});
 
-/*const settingsRoute = createRoute({
+const settingsRoute = createRoute({
     getParentRoute: () => appLayout,
     path: "/settings",
     validateSearch: searchOf(z.object({ tab: z.enum(["security", "subscription"]).optional() })),
     component: SettingsPage,
-});*/
+});
 
 const routeTree = rootRoute.addChildren([
     publicLayout.addChildren([
@@ -132,7 +132,7 @@ const routeTree = rootRoute.addChildren([
         comingSoon("/cash", "nav.cash"),
         comingSoon("/collections", "nav.collections"),
         comingSoon("/transactions", "nav.transactions"),
-        //vehiclesRoute,
+        vehiclesRoute,
         comingSoon("/drivers", "nav.drivers"),
         comingSoon("/maintenance", "nav.maintenance"),
         comingSoon("/documents", "nav.documents"),
@@ -140,7 +140,7 @@ const routeTree = rootRoute.addChildren([
         comingSoon("/payroll", "nav.payroll"),
         comingSoon("/loans", "nav.loans"),
         comingSoon("/reports", "nav.reports"),
-        //settingsRoute,
+        settingsRoute,
     ]),
 ]);
 
