@@ -7,13 +7,13 @@ import {
     SunOutlined,
 } from "@ant-design/icons";
 import { Outlet, useRouter, useRouterState } from "@tanstack/react-router";
-import { NAV_ITEMS, SECTIONS, navItemFor, type NavItem } from "../navigation.tsx";
-import { useSidebarCollapse } from "../useSidebarCollapse.ts";
+import { NAV_ITEMS, SECTIONS, navItemFor, type NavItem } from "../navigation";
+import { useSidebarCollapse } from "../useSidebarCollapse";
 import { useThemeMode, type ThemeMode } from "../theme";
 import { SubscriptionBadge } from "./SubscriptionBadge";
 import { UserMenu } from "./UserMenu";
 import { SubscriptionGate } from "../SubscriptionGate";
-import { useRequireSession } from "../useRequireSession.ts";
+import { useRequireSession } from "../useRequireSession";
 import { t } from "@/i18n/t.ts";
 import { Logo } from "./Logo";
 
@@ -28,6 +28,10 @@ const THEME_ICONS: Record<ThemeMode, React.ReactNode> = {
     dark: <MoonOutlined />,
     system: <DesktopOutlined />,
 };
+
+/** Sidebar widths (px), expanded and collapsed to icons; the main area is offset by the same amount. */
+const SIDER_WIDTH = 232;
+const SIDER_COLLAPSED = 64;
 
 export function AppShell() {
     useRequireSession();
@@ -65,8 +69,8 @@ export function AppShell() {
         <Layout hasSider style={{ minHeight: "100vh" }}>
             <Sider
                 className="fms-sider"
-                width={232}
-                collapsedWidth={64}
+                width={SIDER_WIDTH}
+                collapsedWidth={SIDER_COLLAPSED}
                 collapsible
                 collapsed={collapsed}
                 trigger={null}
@@ -94,7 +98,8 @@ export function AppShell() {
                 </div>
             </Sider>
 
-            <Layout>
+            {/* The sidebar is fixed (out of the flow): the page keeps its width free with this margin. */}
+            <Layout className="fms-main" style={{ marginInlineStart: collapsed ? SIDER_COLLAPSED : SIDER_WIDTH }}>
                 <Header className="fms-header">
                     <Tooltip title={collapsed ? t("shell.expand") : t("shell.collapse")}>
                         <Button

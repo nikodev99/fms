@@ -1,0 +1,256 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, put } from "@/lib/api.ts";
+
+/** Mirrors server SettingsSection: who may change what (fixed rights of the four roles). */
+export type SettingsSection =
+    | "OPERATIONS"
+    | "COMPANY"
+    | "REGIONAL"
+    | "FLEET"
+    | "COLLECTION_POLICY"
+    | "TRANSACTION_CATEGORIES"
+    | "PAYROLL"
+    | "PROVISIONS";
+
+/** Feature keys of gu-subscription gated by Settings (server FmsFeatures). */
+export type SettingsFeature = "repair_threshold" | "advanced_provisions";
+
+/** GET /api/settings/access (server SettingsAccess.AccessView). */
+export interface SettingsAccessView {
+    role: string;
+    canWrite: boolean;
+    sections: Record<SettingsSection, { editable: boolean; reason: "ROLE" | "SUBSCRIPTION" | null }>;
+    features: Record<SettingsFeature, { entitled: boolean; availableIn: string[] }>;
+}
+
+// ---------------------------------------------------------------- forms (GET / PUT /api/settings/{name})
+
+export type ClosingFrequency = "DAY" | "WEEK" | "MONTH";
+export const CLOSING_FREQUENCIES: ClosingFrequency[] = ["DAY", "WEEK", "MONTH"];
+
+export interface OperationsForm {
+    version: number;
+    startDate: string | null;
+    frequency: ClosingFrequency;
+    startLocked: boolean;
+    firstRecordDate: string | null;
+    today: string;
+}
+
+export interface CompanyForm {
+    version: number;
+    name: string | null;
+    legalForm: string | null;
+    rccm: string | null;
+    niu: string | null;
+    address: string | null;
+    city: string | null;
+    phone: string | null;
+    email: string | null;
+    hasLogo: boolean;
+}
+
+export interface RegionalForm {
+    version: number;
+    country: string;
+    currency: string;
+    timeZone: string;
+    currencyDigits: number;
+    currencyLocked: boolean;
+    countries: string[];
+    currencies: { code: string; fractionDigits: number }[];
+}
+
+export interface FleetPreferencesForm {
+    version: number;
+    /** Minor units; null = no default threshold. */
+    defaultRepairThreshold: number | null;
+    repairWarningPercent: number | null;
+    documentAlertDays: number | null;
+    maintenanceAlertDays: number | null;
+    maintenanceAlertKm: number | null;
+    loanAlertDays: number | null;
+}
+
+export const DAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"] as const;
+export type Day = (typeof DAYS)[number];
+
+export interface CollectionPolicyForm {
+    version: number;
+    restDays: Day[];
+    objective: number | null;
+    redThreshold: number | null;
+}
+
+export interface ItsSettingsForm {
+    version: number;
+    enabled: boolean;
+    abatement: number | null;
+    /** Minor units. */
+    minimumTax: number | null;
+    legalSource: string | null;
+}
+
+export interface RecoveryPolicyForm {
+    version: number;
+    recoverAdvances: boolean;
+    recoverShortages: boolean;
+    recoverOtherDebts: boolean;
+    debtCap: number | null;
+}
+
+export type FormName = "operations" | "company" | "regional" | "fleet" | "collection-policy" | "its" | "recoveries";
+
+export const settingsKeys = {
+    access: ["settings", "access"] as const,
+    form: (name: FormName) => ["settings", "form", name] as const,
+    list: (endpoint: string) => ["settings", "list", endpoint] as const,
+};
+
+export function useSettingsAccess() {
+    return useQuery({
+        queryKey: settingsKeys.access,
+        queryFn: () => api<SettingsAccessView>("/api/settings/access"),
+        staleTime: 60_000,
+    });
+}
+
+export function useSettingsForm<F>(name: FormName) {
+    return useQuery({ queryKey: settingsKeys.form(name), queryFn: () => api<F>(`/api/settings/${name}`) });
+}
+
+export function useSaveSettingsForm<F>(name: FormName) {
+    const client = useQueryClient();
+    return useMutation({
+        mutationFn: (body: unknown) => put<F>(`/api/settings/${name}`, body),
+        onSuccess: (saved) => client.setQueryData(settingsKeys.form(name), saved),
+    });
+}
+
+// ---------------------------------------------------------------- reference lists
+
+export interface VehicleCategoryItem {
+    id: number;
+    version: number;
+    name: string;
+    sortOrder: number;
+    active: boolean;
+}
+
+export type DocumentSubject = "VEHICLE" | "DRIVER";
+export interface DocumentTypeItem {
+    id: number;
+    version: number;
+    name: string;
+    subject: DocumentSubject;
+    mandatory: boolean;
+    active: boolean;
+}
+
+export type MaintenanceKind = "SERVICE" | "REPAIR";
+export interface MaintenanceTypeItem {
+    id: number;
+    version: number;
+    name: string;
+    kind: MaintenanceKind;
+    defaultIntervalDays: number | null;
+    defaultIntervalKm: number | null;
+    active: boolean;
+}
+
+export type TransactionDirection = "INFLOW" | "OUTFLOW";
+export const TRANSACTION_NATURES = [
+    "OPERATING",
+    "FINANCIAL_CHARGE",
+    "PAYROLL",
+    "DRIVER_ACCOUNT",
+    "FINANCING",
+    "INVESTMENT",
+    "TRANSFER",
+] as const;
+export type TransactionNature = (typeof TRANSACTION_NATURES)[number];
+export interface TransactionCategoryItem {
+    id: number;
+    version: number;
+    code: string | null;
+    name: string;
+    direction: TransactionDirection;
+    nature: TransactionNature;
+    directEntry: boolean;
+    requiresVehicle: boolean;
+    system: boolean;
+    active: boolean;
+    used: boolean;
+}
+
+export type ContributionGroup = "CNSS" | "CAMU" | "PAYROLL_TAX" | "OTHER";
+export type ContributionPayer = "EMPLOYEE" | "EMPLOYER";
+export interface PayrollContributionItem {
+    id: number;
+    version: number;
+    code: string;
+    name: string;
+    group: ContributionGroup;
+    payer: ContributionPayer;
+    rate: number;
+    monthlyCeiling: number | null;
+    monthlyFloor: number | null;
+    enabled: boolean;
+    effectiveFrom: string;
+    legalSource: string;
+    verified: boolean;
+}
+
+export interface ItsBandItem {
+    id: number;
+    version: number;
+    effectiveFrom: string;
+    upTo: number | null;
+    rate: number | null;
+    fixedAmount: number | null;
+}
+
+export const ALLOCATION_PURPOSES = [
+    "MAINTENANCE",
+    "MAJOR_REPAIRS",
+    "INSURANCE_DOCUMENTS",
+    "DRIVER_PAY",
+    "PAYROLL_CHARGES",
+    "TAXES",
+    "LOAN_REPAYMENT",
+    "RESERVE",
+    "OWNER_INCOME",
+    "OTHER",
+] as const;
+export type AllocationPurpose = (typeof ALLOCATION_PURPOSES)[number];
+export const ALLOCATION_BASES = [
+    "COLLECTIONS_PERCENT",
+    "NET_COLLECTIONS_PERCENT",
+    "FIXED_MONTHLY",
+    "FIXED_MONTHLY_PER_VEHICLE",
+    "PER_KM",
+] as const;
+export type AllocationBasis = (typeof ALLOCATION_BASES)[number];
+/** Same split as the server AllocationPlanRules: these need the advanced_provisions feature. */
+export const ADVANCED_BASES: readonly AllocationBasis[] = ["NET_COLLECTIONS_PERCENT", "FIXED_MONTHLY_PER_VEHICLE", "PER_KM"];
+export const isPercentBasis = (b: AllocationBasis | null | undefined) =>
+    b === "COLLECTIONS_PERCENT" || b === "NET_COLLECTIONS_PERCENT";
+export interface AllocationRuleItem {
+    id: number;
+    version: number;
+    name: string;
+    purpose: AllocationPurpose;
+    basis: AllocationBasis;
+    rate: number | null;
+    amount: number | null;
+    active: boolean;
+    method: string;
+    advanced: boolean;
+}
+
+export function useIncompleteItsScales() {
+    return useQuery({
+        queryKey: ["settings", "list", "/api/its-bands", "incomplete"],
+        queryFn: () => api<string[]>("/api/its-bands/incomplete"),
+    });
+}

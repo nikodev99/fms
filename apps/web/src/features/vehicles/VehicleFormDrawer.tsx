@@ -4,12 +4,14 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import dayjs, { type Dayjs } from "dayjs";
 import { Alert, App, Button, Col, DatePicker, Drawer, Form, Input, InputNumber, Row, Select, Space } from "antd";
-import { useSaveVehicle, useVehicleCategories } from "./api.ts";
-import { ACQUISITION_METHODS, VEHICLE_STATUSES, type Vehicle, type VehicleRequest } from "./types.ts";
-import { ApiError } from "@/lib/api";
-import { errorMessage } from "@/lib/errors";
-import { API_DATE_FORMAT, DATE_FORMAT } from "@/lib/format";
-import { t } from "@/i18n/t";
+import { useSaveVehicle, useVehicleCategories } from "./api";
+import { ACQUISITION_METHODS, VEHICLE_STATUSES, type Vehicle, type VehicleRequest } from "./types";
+import { ApiError } from "@/lib/api.ts";
+import { errorMessage } from "@/lib/errors.ts";
+import { API_DATE_FORMAT, DATE_FORMAT } from "@/lib/format.ts";
+import { t } from "@/i18n/t.ts";
+import { PlanLock, useFeature } from "../settings/access";
+import { useSettingsForm, type FleetPreferencesForm } from "../settings/api";
 
 const required = t("validation.required");
 const isFilled = (v: string) => v.trim().length > 0;
@@ -39,7 +41,9 @@ type ValidValues = z.output<typeof schema>;
 type FieldName = keyof FormValues;
 const FIELD_NAMES = Object.keys(schema.shape) as FieldName[];
 
-function toFormValues(vehicle: Vehicle | null): FormValues {
+/** @param vehicle
+ @param defaultThreshold proposed on a NEW vehicle (Settings › Fleet), when the plan includes repair thresholds */
+function toFormValues(vehicle: Vehicle | null, defaultThreshold: number | null = null): FormValues {
     return {
         registration: vehicle?.registration ?? "",
         make: vehicle?.make ?? "",
@@ -51,7 +55,7 @@ function toFormValues(vehicle: Vehicle | null): FormValues {
         acquisitionMethod: vehicle?.acquisitionMethod ?? null,
         purchasePrice: vehicle?.purchasePrice ?? null,
         currentMileage: vehicle?.currentMileage ?? null,
-        repairThreshold: vehicle?.repairThreshold ?? null,
+        repairThreshold: vehicle ? vehicle.repairThreshold : defaultThreshold,
         notes: vehicle?.notes ?? "",
     };
 }
@@ -78,7 +82,7 @@ function toRequest(values: ValidValues, version: number | undefined): VehicleReq
 const integerFormatter = (value: number | string | undefined) =>
     value === undefined || value === "" ? "" : new Intl.NumberFormat("fr-FR").format(Number(value));
 const integerParser = (value: string | undefined) => {
-    const digits = (value ?? "").replace(/[^\d]/g, "");
+    const digits = (value ?? "").replace(/\D/g, "");
     return digits === "" ? (null as unknown as number) : Number(digits);
 };
 
@@ -97,6 +101,9 @@ export function VehicleFormDrawer({ open, vehicle, onClose }: Props) {
     const { message } = App.useApp();
     const categories = useVehicleCategories();
     const save = useSaveVehicle();
+    // Repair threshold = Standard: shown with a lock and left unchanged when the plan does not include it.
+    const threshold = useFeature("repair_threshold");
+    const fleetDefaults = useSettingsForm<FleetPreferencesForm>("fleet");
     const [globalErrors, setGlobalErrors] = useState<string[]>([]);
     const {
         control,
@@ -108,7 +115,7 @@ export function VehicleFormDrawer({ open, vehicle, onClose }: Props) {
 
     useEffect(() => {
         if (open) {
-            reset(toFormValues(vehicle));
+            reset(toFormValues(vehicle, threshold.entitled ? fleetDefaults.data?.defaultRepairThreshold ?? null : null));
             setGlobalErrors([]);
             save.reset();
         }
@@ -151,7 +158,7 @@ export function VehicleFormDrawer({ open, vehicle, onClose }: Props) {
         }
     });
 
-    const field = (name: FieldName, label: string, render: () => ReactNode, help?: string) => (
+    const field = (name: FieldName, label: ReactNode, render: () => ReactNode, help?: string) => (
         <Form.Item
             label={label}
             required={["registration", "make", "model", "categoryId", "serviceDate"].includes(name)}
@@ -346,7 +353,7 @@ export function VehicleFormDrawer({ open, vehicle, onClose }: Props) {
                     <Col span={12}>
                         {field(
                             "repairThreshold",
-                            t("vehicle.repairThreshold"),
+                            <span className="fms-field-label">{t("vehicle.repairThreshold")}<PlanLock feature="repair_threshold" /></span>,
                             () => (
                                 <Controller
                                     name="repairThreshold"
@@ -360,6 +367,7 @@ export function VehicleFormDrawer({ open, vehicle, onClose }: Props) {
                                             formatter={integerFormatter}
                                             parser={integerParser}
                                             suffix={currency}
+                                            disabled={!threshold.entitled}
                                             style={{ width: "100%" }}
                                         />
                                     )}

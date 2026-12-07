@@ -3,7 +3,7 @@ import { z } from "zod";
 import { AppShell } from "./layout/AppShell";
 import { VehiclesPage } from "../features/vehicles/VehiclesPage";
 import { ComingSoonPage } from "../features/placeholder/ComingSoonPage";
-import { VEHICLE_STATUSES } from "../features/vehicles/types.ts";
+import { VEHICLE_STATUSES } from "../features/vehicles/types";
 import { AuthLayout } from "../features/auth/AuthLayout";
 import { LoginPage } from "../features/auth/LoginPage";
 import { SignupPage } from "../features/auth/SignupPage";
@@ -12,7 +12,7 @@ import { ForgotPasswordPage, ResetPasswordPage } from "../features/auth/Password
 import { OnboardingLayout, PendingPage } from "../features/onboarding/OnboardingLayout";
 import { ChoosePlanPage } from "../features/onboarding/ChoosePlanPage";
 import { PaymentPage } from "../features/onboarding/PaymentPage";
-import { SettingsPage } from "../features/settings/SettingsPage";
+import { SETTINGS_TABS, SettingsPage } from "@/features/settings/SettingsPage";
 import { getSession, restoreSession } from "@/lib/session";
 
 /** Validates search params with zod; invalid values are dropped instead of crashing the page. */
@@ -83,7 +83,7 @@ const appLayout = createRoute({
     getParentRoute: () => rootRoute,
     id: "app",
     component: AppShell,
-    //beforeLoad: requireSession,
+    beforeLoad: requireSession,
 });
 
 /** Modules not built yet: same entries as the desktop menu, with a "coming soon" page. */
@@ -106,7 +106,7 @@ const vehiclesRoute = createRoute({
 const settingsRoute = createRoute({
     getParentRoute: () => appLayout,
     path: "/settings",
-    validateSearch: searchOf(z.object({ tab: z.enum(["security", "subscription"]).optional() })),
+    validateSearch: searchOf(z.object({ tab: z.enum(SETTINGS_TABS).optional() })),
     component: SettingsPage,
 });
 

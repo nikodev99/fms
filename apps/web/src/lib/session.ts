@@ -9,7 +9,8 @@ export interface Me {
     phone: string | null;
     role: "OWNER" | "FLEET_MANAGER" | "CASHIER" | "ACCOUNTANT";
     twoFactorEnabled: boolean;
-    organisation: { id: number; name: string; currency: string; timeZone: string };
+    /** `currencyDigits`: decimals of the currency; API amounts are minor units (XAF: 0). */
+    organisation: { id: number; name: string; currency: string; currencyDigits: number; timeZone: string };
 }
 
 export interface CodeChallenge {
