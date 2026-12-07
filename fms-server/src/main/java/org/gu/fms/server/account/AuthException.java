@@ -84,6 +84,11 @@ public class AuthException extends RuntimeException {
         return new AuthException(401, "session_invalid", "Sign in again", null);
     }
 
+    /** No activity for longer than the organisation's delay (Settings › Security): the session was closed. */
+    public static AuthException sessionIdle() {
+        return new AuthException(401, "session_idle_timeout", "Signed out after a period without activity", null);
+    }
+
     /** A rotated refresh token reused within the grace delay: two tabs refreshed together, not a theft. */
     public static AuthException refreshRace() {
         return new AuthException(401, "refresh_race", "Session refreshed by another tab", null);

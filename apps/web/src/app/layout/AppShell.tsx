@@ -16,6 +16,9 @@ import { SubscriptionGate } from "../SubscriptionGate";
 import { useRequireSession } from "../useRequireSession";
 import { t } from "@/i18n/t.ts";
 import { Logo } from "./Logo";
+import {useSession} from "@/lib/session.ts";
+import type {ReactNode} from "react";
+import {IdleWarning} from "@/app/layout/IdleWarning.tsx";
 
 const { Sider, Header, Content } = Layout;
 
@@ -23,7 +26,7 @@ function toMenuItem(item: NavItem): NonNullable<MenuProps["items"]>[number] {
     return { key: item.id, icon: item.icon, label: t(item.labelKey) };
 }
 
-const THEME_ICONS: Record<ThemeMode, React.ReactNode> = {
+const THEME_ICONS: Record<ThemeMode, ReactNode> = {
     light: <SunOutlined />,
     dark: <MoonOutlined />,
     system: <DesktopOutlined />,
@@ -35,6 +38,7 @@ const SIDER_COLLAPSED = 64;
 
 export function AppShell() {
     useRequireSession();
+    const { me } = useSession();
     const router = useRouter();
     const pathname = useRouterState({ select: (s) => s.location.pathname });
     const current = navItemFor(pathname);
@@ -67,6 +71,7 @@ export function AppShell() {
 
     return (
         <Layout hasSider style={{ minHeight: "100vh" }}>
+            {me && <IdleWarning timeoutMinutes={me.idleTimeoutMinutes ?? 30} />}
             <Sider
                 className="fms-sider"
                 width={SIDER_WIDTH}

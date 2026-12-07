@@ -13,7 +13,7 @@ import { OnboardingLayout, PendingPage } from "../features/onboarding/Onboarding
 import { ChoosePlanPage } from "../features/onboarding/ChoosePlanPage";
 import { PaymentPage } from "../features/onboarding/PaymentPage";
 import { SETTINGS_TABS, SettingsPage } from "@/features/settings/SettingsPage";
-import { getSession, restoreSession } from "@/lib/session";
+import {getSession, restoreSession, signOutReason} from "@/lib/session";
 
 /** Validates search params with zod; invalid values are dropped instead of crashing the page. */
 function searchOf<T extends z.ZodType<object>>(schema: T) {
@@ -27,7 +27,7 @@ function searchOf<T extends z.ZodType<object>>(schema: T) {
 async function requireSession({ location }: { location: { href: string } }) {
     await restoreSession();
     if (!getSession().me) {
-        throw redirect({ to: "/connexion", search: { redirect: location.href } });
+        throw redirect({ to: "/connexion", search: { redirect: location.href, reason: signOutReason() ?? undefined } });
     }
 }
 
@@ -52,7 +52,7 @@ const publicLayout = createRoute({
 const loginRoute = createRoute({
     getParentRoute: () => publicLayout,
     path: "/connexion",
-    validateSearch: searchOf(z.object({ redirect: z.string().optional() })),
+    validateSearch: searchOf(z.object({ redirect: z.string().optional(), reason: z.enum(["idle"]).optional() })),
     component: LoginPage,
 });
 

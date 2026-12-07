@@ -24,7 +24,7 @@ export function safeRedirect(target: string | undefined): string {
 
 export function LoginPage() {
     const navigate = useNavigate();
-    const { redirect } = useSearch({ from: "/public/connexion" });
+    const { redirect, reason } = useSearch({ from: "/public/connexion" });
     const [challenge, setChallenge] = useState<CodeChallenge | null>(null);
     const [error, setError] = useState<string | null>(null);
     const {
@@ -70,6 +70,9 @@ export function LoginPage() {
     return (
         <>
             <AuthHeading title={t("auth.login.title")} subtitle={t("auth.login.subtitle")} />
+            {reason === "idle" && !error && (
+                <Alert type="info" showIcon title={t("auth.login.idle")} style={{ marginBottom: 16 }} />
+            )}
             {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
             <Form layout="vertical" onSubmitCapture={(e) => { e.preventDefault(); void onSubmit(); }} requiredMark={false}>
                 <Form.Item label={t("auth.email")} validateStatus={errors.email ? "error" : ""} help={errors.email?.message}>

@@ -14,13 +14,13 @@ import java.util.UUID;
 
 /**
  * One issued refresh token ({@code refresh_token}), stored as an HMAC. A family is one login on one device; each
- * refresh revokes the presented token (ROTATED) and issues the next one and the same family. See {@link Sessions}.
+ * refresh revokes the presented token (ROTATED) and issues the next one in the same family. See {@link Sessions}.
  */
 @Entity
 @Table(name = "refresh_token")
 public class RefreshTokenEntity {
 
-    public enum RevokeReason { ROTATED, LOGOUT, REUSE_DETECTED, PASSWORD_RESET, TWO_FACTOR_CHANGED, USER_DISABLED }
+    public enum RevokeReason { ROTATED, LOGOUT, REUSE_DETECTED, PASSWORD_RESET, TWO_FACTOR_CHANGED, USER_DISABLED, IDLE_TIMEOUT }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -57,6 +57,10 @@ public class RefreshTokenEntity {
     @Column(name = "ip_address", length = 45, updatable = false)
     private String ipAddress;
 
+    /** Last user activity reported by the browser while this token was current (V6). */
+    @Column(name = "last_activity_at")
+    private Instant lastActivityAt;
+
     protected RefreshTokenEntity() {
     }
 
@@ -75,6 +79,16 @@ public class RefreshTokenEntity {
     void revoke(RevokeReason reason, Instant now) {
         revokedAt = now;
         revokeReason = reason;
+    }
+
+    /** The browser reports that the user is working (POST /api/auth/activity). */
+    void recordActivity(Instant now) {
+        lastActivityAt = now;
+    }
+
+    /** Latest proof of activity on this session: the reported activity, or the issue of this token (a refresh). */
+    public Instant lastActivity() {
+        return lastActivityAt != null && lastActivityAt.isAfter(createdAt) ? lastActivityAt : createdAt;
     }
 
     public Long getId() { return id; }

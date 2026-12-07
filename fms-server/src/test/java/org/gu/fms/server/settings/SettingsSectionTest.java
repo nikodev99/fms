@@ -35,9 +35,9 @@ class SettingsSectionTest {
     }
 
     @Test
-    void startDateCompanyRegionAndCollectionsAreOwnerOnly() {
+    void startDateCompanyRegionSecurityAndCollectionsAreOwnerOnly() {
         for (SettingsSection s : EnumSet.of(SettingsSection.OPERATIONS, SettingsSection.COMPANY,
-                SettingsSection.REGIONAL, SettingsSection.COLLECTION_POLICY)) {
+                SettingsSection.REGIONAL, SettingsSection.SECURITY, SettingsSection.COLLECTION_POLICY)) {
             assertEquals(EnumSet.of(Role.OWNER), s.editors(), s.name());
         }
     }

@@ -19,6 +19,8 @@ public enum SettingsSection {
     COMPANY(Role.OWNER),
     /** Country, currency, time zone. */
     REGIONAL(Role.OWNER),
+    /** Sign-out after inactivity, for every member (decision of 07/12/2026: the owner sets it). */
+    SECURITY(Role.OWNER),
     /** Vehicle categories, document types, maintenance types, thresholds and alert delays. */
     FLEET(Role.OWNER, Role.FLEET_MANAGER),
     /** Rest days, collection objective and red threshold (drive what drivers are expected to pay). */

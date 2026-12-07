@@ -11,7 +11,12 @@ export interface Me {
     twoFactorEnabled: boolean;
     /** `currencyDigits`: decimals of the currency; API amounts are minor units (XAF: 0). */
     organisation: { id: number; name: string; currency: string; currencyDigits: number; timeZone: string };
+    /** Sign-out after this many minutes without activity (organisation rule set by the owner, 5 to 60). */
+    idleTimeoutMinutes: number;
 }
+
+/** Why the session ended, shown on the sign-in page ("idle": no activity for longer than the delay). */
+export type SignOutReason = "idle";
 
 export interface CodeChallenge {
     challengeId: string;
@@ -45,6 +50,7 @@ let accessExpiresAt = 0;
 let state: SessionState = { ready: false, me: null };
 const listeners = new Set<() => void>();
 let refreshing: Promise<boolean> | null = null;
+let lastSignOutReason: SignOutReason | null = null;
 let restoring: Promise<void> | null = null;
 
 const channel: BroadcastChannel | null = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("fms-auth");
@@ -77,10 +83,16 @@ export function accessTokenStale(): boolean {
     return accessToken === null || Date.now() > accessExpiresAt - 30_000;
 }
 
+/** Reason of the last sign-out of this tab (read once by the redirect to the sign-in page). */
+export function signOutReason(): SignOutReason | null {
+    return lastSignOutReason;
+}
+
 export function applySignIn(view: SignInView, broadcast = true): void {
     if (view.status !== "AUTHENTICATED" || !view.accessToken || !view.me) {
         return;
     }
+    lastSignOutReason = null;
     accessToken = view.accessToken;
     accessExpiresAt = view.accessTokenExpiresAt ? Date.parse(view.accessTokenExpiresAt) : Date.now() + 60_000;
     emit({ ready: true, me: view.me });
@@ -93,12 +105,13 @@ export function updateMe(me: Me): void {
     emit({ ...state, me });
 }
 
-export function clearSession(broadcast = true): void {
+export function clearSession(broadcast = true, reason: SignOutReason | null = null): void {
     accessToken = null;
     accessExpiresAt = 0;
+    lastSignOutReason = reason;
     emit({ ready: true, me: null });
     if (broadcast) {
-        channel?.postMessage({ type: "signed-out" });
+        channel?.postMessage({ type: "signed-out", reason });
     }
 }
 
@@ -146,7 +159,7 @@ export function refreshSession(): Promise<boolean> {
                     await delay(400);
                     continue;
                 }
-                clearSession(false);
+                clearSession(false, code === "session_idle_timeout" ? "idle" : null);
                 return false;
             }
             return false;
@@ -169,19 +182,35 @@ export function restoreSession(): Promise<void> {
     return restoring;
 }
 
-export async function logout(): Promise<void> {
+/** @param reason "idle" for the automatic sign-out after inactivity (every tab shows it on the sign-in page) */
+export async function logout(reason: SignOutReason | null = null): Promise<void> {
     try {
         await authCall.post("/api/auth/logout");
     } catch {
         // offline: the session is cleared here anyway; the cookie dies at its expiry
     } finally {
-        clearSession();
+        clearSession(true, reason);
     }
 }
 
-channel?.addEventListener("message", (event: MessageEvent<{ type: string }>) => {
+/**
+ * Tells the server that the user is working (inactivity sign-out, Settings › Security). Called at most once a
+ * minute while there is activity. A 401 means the server already closed the session: sign out here too.
+ */
+export async function reportActivity(): Promise<void> {
+    try {
+        const response = await authCall.post<{ code?: string }>("/api/auth/activity");
+        if (response.status === 401) {
+            clearSession(true, response.data?.code === "session_idle_timeout" ? "idle" : null);
+        }
+    } catch {
+        // offline: try again at the next activity
+    }
+}
+
+channel?.addEventListener("message", (event: MessageEvent<{ type: string; reason?: SignOutReason | null }>) => {
     if (event.data.type === "signed-out") {
-        clearSession(false);
+        clearSession(false, event.data.reason ?? null);
     } else if (event.data.type === "signed-in" && !state.me) {
         void refreshSession();
     }

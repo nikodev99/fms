@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Alert, App, Button, Descriptions, Input, Modal, Space, Tag, Typography } from "antd";
 import { SafetyCertificateOutlined } from "@ant-design/icons";
 import { CodeStep } from "../auth/CodeStep";
+import { IdleTimeoutSection } from "./sections/IdleTimeoutSection";
 import { meApi } from "../auth/api.ts";
 import { updateMe, useSession, type CodeChallenge } from "@/lib/session.ts";
 import { ApiError } from "@/lib/api.ts";
@@ -10,7 +11,7 @@ import { t } from "@/i18n/t.ts";
 
 type Step = { kind: "closed" } | { kind: "password"; action: "enable" | "disable" } | { kind: "code"; challenge: CodeChallenge };
 
-/** Settings › Security: the account and two-step verification by e-mail code. */
+/** Settings › Security: the account, two-step verification by e-mail code and the automatic sign-out delay. */
 export function SecurityTab() {
     const { me } = useSession();
     const { message } = App.useApp();
@@ -80,6 +81,10 @@ export function SecurityTab() {
                         {t(me.twoFactorEnabled ? "settings.twoFactor.disable" : "settings.twoFactor.enable")}
                     </Button>
                 </div>
+            </section>
+
+            <section className="fms-panel">
+                <IdleTimeoutSection />
             </section>
 
             <Modal

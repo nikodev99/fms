@@ -2,6 +2,8 @@ package org.gu.fms.server.account.api;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.gu.fms.server.account.*;
+import org.gu.fms.server.account.api.AccountRequests.*;
+import org.gu.fms.server.account.api.AccountViews.*;
 import org.gu.fms.server.platform.error.ApiProblemHandler;
 import org.gu.fms.server.platform.security.ClientInfo;
 import org.springframework.http.HttpStatus;
@@ -27,6 +29,7 @@ import java.util.Map;
  * POST login/code/resend      200 challenge
  * POST refresh                200 SignInView       rotates the cookie
  * POST logout                 204                  closes this device's session
+ * POST activity               204                  the user is working (at most once a minute; inactivity sign-out)
  * POST password/forgot        202
  * POST password/reset         204                  every session closed
  * </pre>
@@ -54,33 +57,33 @@ public class AuthController {
 
     @PostMapping("/signup")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public Map<String, String> signUp(@RequestBody AccountRequests.SignUpRequest request) {
+    public Map<String, String> signUp(@RequestBody SignUpRequest request) {
         return Map.of("email", signups.signUp(request.toDomain()));
     }
 
     @PostMapping("/signup/resend")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public void resendSignup(@RequestBody AccountRequests.EmailRequest request) {
+    public void resendSignup(@RequestBody EmailRequest request) {
         signups.resend(request.email());
     }
 
     @PostMapping("/signup/verify")
-    public ResponseEntity<AccountViews.SignInView> verify(@RequestBody AccountRequests.TokenRequest request, HttpServletRequest http) {
+    public ResponseEntity<SignInView> verify(@RequestBody TokenRequest request, HttpServletRequest http) {
         return respond(signups.verify(request.token(), ClientInfo.of(http)));
     }
 
     @PostMapping("/login")
-    public ResponseEntity<AccountViews.SignInView> login(@RequestBody AccountRequests.LoginRequest request, HttpServletRequest http) {
+    public ResponseEntity<SignInView> login(@RequestBody LoginRequest request, HttpServletRequest http) {
         return respond(auth.login(request.email(), request.password(), ClientInfo.of(http)));
     }
 
     @PostMapping("/login/code")
-    public ResponseEntity<AccountViews.SignInView> verifyCode(@RequestBody AccountRequests.CodeRequest request, HttpServletRequest http) {
+    public ResponseEntity<SignInView> verifyCode(@RequestBody CodeRequest request, HttpServletRequest http) {
         return respond(auth.verifyLoginCode(request.id(), request.code(), ClientInfo.of(http)));
     }
 
     @PostMapping("/login/code/resend")
-    public AccountViews.CodeChallengeView resendCode(@RequestBody AccountRequests.ChallengeRequest request) {
+    public CodeChallengeView resendCode(@RequestBody ChallengeRequest request) {
         return auth.resendLoginCode(request.id());
     }
 
@@ -101,6 +104,21 @@ public class AuthController {
         }
     }
 
+    /** Same protections as refresh (cookie limited to /api/auth, custom header). 401 = the session is already dead. */
+    @PostMapping("/activity")
+    public ResponseEntity<?> activity(@CookieValue(name = RefreshCookie.NAME, required = false) String token,
+                                      @RequestHeader(name = CLIENT_HEADER, required = false) String client,
+                                      HttpServletRequest http) {
+        requireClientHeader(client);
+        try {
+            auth.recordActivity(token, ClientInfo.of(http));
+            return ResponseEntity.noContent().build();
+        } catch (AuthException e) {
+            // dead or idle session: remove the cookie from the browser, as refresh does
+            return ResponseEntity.status(e.status()).headers(cookie.clear()).body(ApiProblemHandler.problem(e));
+        }
+    }
+
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(@CookieValue(name = RefreshCookie.NAME, required = false) String token,
                                        @RequestHeader(name = CLIENT_HEADER, required = false) String client,
@@ -112,17 +130,17 @@ public class AuthController {
 
     @PostMapping("/password/forgot")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public void forgotPassword(@RequestBody AccountRequests.EmailRequest request, HttpServletRequest http) {
+    public void forgotPassword(@RequestBody EmailRequest request, HttpServletRequest http) {
         passwordReset.requestReset(request.email(), ClientInfo.of(http));
     }
 
     @PostMapping("/password/reset")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void resetPassword(@RequestBody AccountRequests.ResetPasswordRequest request, HttpServletRequest http) {
+    public void resetPassword(@RequestBody ResetPasswordRequest request, HttpServletRequest http) {
         passwordReset.reset(request.token(), request.password(), ClientInfo.of(http));
     }
 
-    private ResponseEntity<AccountViews.SignInView> respond(SignIn result) {
+    private ResponseEntity<SignInView> respond(SignIn result) {
         ResponseEntity.BodyBuilder ok = ResponseEntity.ok();
         if (result.session() != null) {
             ok.headers(cookie.set(result.session()));

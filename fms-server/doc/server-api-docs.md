@@ -65,7 +65,8 @@ The reverse proxy must serve HTTPS (Secure cookie) and limit `/api/auth/*` per I
 | POST | `signup/verify` `{token}` | 200 SignInView + refresh cookie (organisation and owner created) |
 | POST | `login` `{email, password}` | 200 `AUTHENTICATED` (+ cookie) or `CODE_REQUIRED` with `challenge` |
 | POST | `login/code` `{challengeId, code}` · `login/code/resend` `{challengeId}` | SignInView · challenge |
-| POST | `refresh` · `logout` (header `X-Requested-With` required) | SignInView + rotated cookie · 204 |
+| POST | `refresh` · `logout` (header `X-Requested-With` required) | SignInView + rotated cookie · 204. `refresh`: 401 `session_idle_timeout` past the inactivity delay + 2 min |
+| POST | `activity` (refresh cookie, header `X-Requested-With`) | 204 — the web sends it at most once a minute while the user works; 401 once the session is closed |
 | POST | `password/forgot` `{email}` · `password/reset` `{token, password}` | 202 · 204 (all sessions closed) |
 
 Every other `/api` call needs `Authorization: Bearer <accessToken>`.
@@ -89,6 +90,7 @@ Every other `/api` call needs `Authorization: Bearer <accessToken>`.
 |---|---|---|
 | GET | `/api/settings/access` | sections the user may change (`editable`, `reason` ROLE / SUBSCRIPTION), gated features with `availableIn` |
 | GET/PUT | `/api/settings/operations` · `/company` · `/regional` · `/fleet` · `/collection-policy` · `/its` · `/recoveries` | forms; PUT carries the loaded `version` (409 `stale_data`) |
+| GET/PUT | `/api/settings/security` `{version, idleTimeoutMinutes}` | owner only; 5–60 min, 30 by default; applies to every member (ADR SaaS-004) |
 | GET/PUT/DELETE | `/api/settings/company/logo` | raw PNG/JPEG body, 2 MB; read through the API only |
 | GET/POST/PUT/DELETE | `/api/vehicle-categories` · `/api/document-types` · `/api/maintenance-types` · `/api/transaction-categories` | DELETE `?version=n`: 422 `reference.inUse` while used, `reference.systemLocked` for system items |
 | GET/POST/PUT | `/api/payroll-contributions` · `/api/its-bands` (+ GET `/incomplete`) · `/api/allocation-rules` | never deleted (dated rows, deactivation) |
@@ -104,6 +106,7 @@ Every other `/api` call needs `Authorization: Bearer <accessToken>`.
 | `too_soon` / `too_many_codes` | 429 | e-mail asked again too early / too often |
 | `token_invalid` / `token_expired` | 400 / 410 | e-mail link |
 | `authentication_required` / `session_invalid` / `refresh_race` | 401 | the web refreshes once, then signs out (race: retry) |
+| `session_idle_timeout` | 401 | no activity for longer than the organisation's delay: signed out, sign-in page explains why |
 | `access_denied` | 403 | role (subscription: owner only) |
 | `server_busy` / `payment_unavailable` | 503 | |
 | `stale_data` · `not_found` · `malformed_request` | 409 · 404 · 400 | |

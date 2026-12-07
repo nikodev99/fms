@@ -10,7 +10,8 @@ export type SettingsSection =
     | "COLLECTION_POLICY"
     | "TRANSACTION_CATEGORIES"
     | "PAYROLL"
-    | "PROVISIONS";
+    | "PROVISIONS"
+    | "SECURITY";
 
 /** Feature keys of gu-subscription gated by Settings (server FmsFeatures). */
 export type SettingsFeature = "repair_threshold" | "advanced_provisions";
@@ -99,7 +100,23 @@ export interface RecoveryPolicyForm {
     debtCap: number | null;
 }
 
-export type FormName = "operations" | "company" | "regional" | "fleet" | "collection-policy" | "its" | "recoveries";
+/** Inactivity sign-out, set by the owner for every member (server SecurityPolicyForm). */
+export interface SecurityPolicyForm {
+    version: number;
+    idleTimeoutMinutes: number;
+    minMinutes: number;
+    maxMinutes: number;
+}
+
+export type FormName =
+    | "operations"
+    | "company"
+    | "regional"
+    | "fleet"
+    | "collection-policy"
+    | "its"
+    | "recoveries"
+    | "security";
 
 export const settingsKeys = {
     access: ["settings", "access"] as const,

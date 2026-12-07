@@ -37,11 +37,12 @@ public class SettingsController {
     private final CollectionPolicyService collectionPolicy;
     private final ItsSettingsService its;
     private final RecoveryPolicyService recoveries;
+    private final SecurityPolicyService security;
 
     public SettingsController(SettingsAccess access, OperationsSettingsService operations, CompanyService company,
                               RegionalService regional, FleetPreferencesService fleet,
                               CollectionPolicyService collectionPolicy, ItsSettingsService its,
-                              RecoveryPolicyService recoveries) {
+                              RecoveryPolicyService recoveries, SecurityPolicyService security) {
         this.access = access;
         this.operations = operations;
         this.company = company;
@@ -50,6 +51,7 @@ public class SettingsController {
         this.collectionPolicy = collectionPolicy;
         this.its = its;
         this.recoveries = recoveries;
+        this.security = security;
     }
 
     /** What the current user may change, and the plan features of the gated fields (with the plans that have them). */
@@ -155,6 +157,17 @@ public class SettingsController {
     @PutMapping("/recoveries")
     public RecoveryPolicyForm saveRecoveries(@RequestBody RecoveryPolicyForm form) {
         return recoveries.save(form);
+    }
+
+    /** Sign-out after inactivity, for every member; only the owner changes it. */
+    @GetMapping("/security")
+    public SecurityPolicyForm security() {
+        return security.get();
+    }
+
+    @PutMapping("/security")
+    public SecurityPolicyForm saveSecurity(@RequestBody SecurityPolicyForm form) {
+        return security.save(form);
     }
 
     private static ResponseEntity<byte[]> image(StoredFileEntity file) {

@@ -16,15 +16,16 @@ public final class AccountViews {
     public record OrganisationView(long id, String name, String currency, int currencyDigits, String timeZone) {
     }
 
-    /** GET /api/me, and the {@code me} part of a successful sign-in. */
+    /** @param idleTimeoutMinutes sign-out after this many minutes without activity (organisation rule, owner) */
     public record MeView(long userId, String fullName, String email, String phone, String role,
-                         boolean twoFactorEnabled, OrganisationView organisation) {
+                         boolean twoFactorEnabled, OrganisationView organisation, int idleTimeoutMinutes) {
 
-        public static MeView of(UserAccountEntity user, MembershipEntity membership, OrganizationEntity organisation) {
+        public static MeView of(UserAccountEntity user, MembershipEntity membership, OrganizationEntity organisation,
+                                int idleTimeoutMinutes) {
             return new MeView(user.getId(), user.getFullName(), user.getEmail(), user.getPhone(),
                     membership.getRole().name(), user.isTwoFactorEnabled(), new OrganisationView(organisation.getId(),
                     organisation.getName(), organisation.getCurrency(), organisation.getCurrencyDigits(),
-                    organisation.getTimeZone()));
+                    organisation.getTimeZone()), idleTimeoutMinutes);
         }
     }
 

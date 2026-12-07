@@ -33,6 +33,20 @@ export const fr: Record<string, string> = {
     "comingSoon.title": "Module en préparation",
     "comingSoon.text": "« {0} » sera disponible dans une prochaine étape.",
 
+    // Inactivity sign-out (Settings › Security, ADR SaaS-004)
+    "idle.title": "Toujours là ?",
+    "idle.text": "Sans activité, vous serez déconnecté dans {0,number,integer} s (délai fixé à {1,number,integer} min par le propriétaire).",
+    "idle.stay": "Rester connecté",
+    "idle.signOut": "Se déconnecter",
+    "auth.login.idle": "Vous avez été déconnecté après une période d'inactivité. Reconnectez-vous pour continuer.",
+    "security.idleTimeout.title": "Déconnexion automatique",
+    "security.idleTimeout.description": "Après ce délai sans activité (souris, clavier, écran tactile), chaque membre de l'entreprise est déconnecté sur tous ses onglets. Un avertissement apparaît une minute avant.",
+    "security.idleTimeout.label": "Délai d'inactivité",
+    "security.idleTimeout.help": "Entre {0,number,integer} et {1,number,integer} minutes. 30 minutes par défaut.",
+    "security.idleTimeout.minutes": "{0} min",
+    "security.idleTimeout.range": "Délai entre {0,number,integer} et {1,number,integer} minutes.",
+    "security.idleTimeout.saved": "Délai de déconnexion automatique enregistré.",
+
     // Subscription badge (gu-subscription /api/subscription/current)
     "subscription.TRIALING": "Essai {0} · {1,number,integer} j restants",
     "subscription.ACTIVE": "Abonnement {0}",
@@ -586,6 +600,7 @@ export const fr: Record<string, string> = {
     "settings.contributions": "Cotisations et taxes",
     "settings.documentTypes": "Types de documents",
     "settings.fleetDefaults": "Seuils et alertes",
+    "settings.access.error": "Vos droits sur cette section n’ont pas pu être vérifiés : {0}",
     "settings.group.account": "Compte en ligne",
     "settings.group.finance": "Versements et finances",
     "settings.group.fleet": "Flotte",
@@ -627,4 +642,5 @@ export const fr: Record<string, string> = {
     "unit.daysBefore": "jours avant",
     "unit.km": "km",
     "validation.percent": "Pourcentage attendu entre 0 et 100, avec deux décimales au plus.",
+    "error.endpoint_not_found": "Cette fonction n’existe pas sur le serveur : il n’a pas la même version que l’application web.",
 };

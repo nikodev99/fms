@@ -12,7 +12,7 @@ const groupFormatter = (value: number | string | undefined) => {
 };
 
 const groupParser = (value: string | undefined) => {
-    const cleaned = (value ?? "").replace(/[\s ]/g, "").replace(",", ".").replace(/[^\d.]/g, "");
+    const cleaned = (value ?? "").replace(/[\s  ]/g, "").replace(",", ".").replace(/[^\d.]/g, "");
     return cleaned === "" ? (null as unknown as number) : Number(cleaned);
 };
 
@@ -90,7 +90,8 @@ export function PercentInput({ value, onChange, onBlur, disabled, id }: NumberPr
 }
 
 /** Whole number (days, km), with an optional unit. */
-export function IntegerInput({ value, onChange, onBlur, disabled, id, unit, min = 0 }: NumberProps & { unit?: string; min?: number }) {
+export function IntegerInput({ value, onChange, onBlur, disabled, id, unit, min = 0, max }:
+                                 NumberProps & { unit?: string; min?: number; max?: number }) {
     return (
         <InputNumber<number>
             id={id}
@@ -99,6 +100,7 @@ export function IntegerInput({ value, onChange, onBlur, disabled, id, unit, min 
             onBlur={onBlur}
             disabled={disabled}
             min={min}
+            max={max}
             precision={0}
             formatter={groupFormatter}
             parser={groupParser}

@@ -167,6 +167,18 @@ public class AuthService {
         return outcome.orThrow();
     }
 
+    /** The user is working in this browser (Settings › Security inactivity). Refused 401 if the session is dead. */
+    public void recordActivity(String refreshToken, ClientInfo client) {
+        Instant now = clock.instant();
+        Sessions.Activity activity = tx.execute(s -> sessions.recordActivity(refreshToken, client, now));
+        if (activity == Sessions.Activity.IDLE) {
+            throw AuthException.sessionIdle();
+        }
+        if (activity != Sessions.Activity.RECORDED) {
+            throw AuthException.sessionInvalid();
+        }
+    }
+
     public void logout(String refreshToken, ClientInfo client) {
         Instant now = clock.instant();
         tx.executeWithoutResult(s -> sessions.logout(refreshToken, now)

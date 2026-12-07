@@ -23,6 +23,7 @@ public class SecurityEvents {
     public static final String LOGIN_CODE_FAILED = "LOGIN_CODE_FAILED";
     public static final String LOGOUT = "LOGOUT";
     public static final String SESSION_REUSE_DETECTED = "SESSION_REUSE_DETECTED";
+    public static final String SESSION_IDLE_TIMEOUT = "SESSION_IDLE_TIMEOUT";
     public static final String PASSWORD_RESET_REQUESTED = "PASSWORD_RESET_REQUESTED";
     public static final String PASSWORD_RESET = "PASSWORD_RESET";
     public static final String TWO_FACTOR_ENABLED = "TWO_FACTOR_ENABLED";
