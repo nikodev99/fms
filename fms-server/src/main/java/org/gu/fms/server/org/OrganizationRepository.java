@@ -5,11 +5,11 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 
 public interface OrganizationRepository extends JpaRepository<OrganizationEntity, Long> {
-
     Optional<OrganizationEntity> findFirstByNameOrderByIdAsc(String name);
 
     /**
@@ -19,4 +19,12 @@ public interface OrganizationRepository extends JpaRepository<OrganizationEntity
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from OrganizationEntity o where o.id = :id")
     Optional<OrganizationEntity> lockById(@Param("id") long id);
+
+    /**
+     * Delivered settings of an organisation (V5 SQL function, single definition of the defaults). Inserts only into
+     * empty tables: safe to call twice. Returns the number of rows inserted.
+     */
+    @Transactional
+    @Query(value = "select fms_seed_organisation_settings(:id)", nativeQuery = true)
+    int seedSettings(@Param("id") long id);
 }

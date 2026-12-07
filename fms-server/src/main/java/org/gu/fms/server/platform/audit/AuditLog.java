@@ -32,6 +32,11 @@ public class AuditLog {
         write(entityType, entityId, Action.UPDATE, reason, before, after);
     }
 
+    /** Deletion of an unused reference item (category, document type...): the journal keeps its last state. */
+    public void deleted(String entityType, long entityId, Object before) {
+        write(entityType, entityId, Action.DELETE, null, before, null);
+    }
+
     private void write(String entityType, long entityId, Action action, String reason, Object before, Object after) {
         repository.save(new AuditLogEntity(TenantContext.requireOrganisationId(), entityType, entityId, action,
                 TenantContext.actor(), reason, toJson(before), toJson(after), clock.instant()));

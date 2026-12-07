@@ -14,6 +14,7 @@ import org.gu.fms.server.org.OrganizationEntity;
 import org.gu.fms.server.org.OrganizationService;
 import org.gu.fms.server.platform.audit.AuditLog;
 import org.gu.fms.server.subscription.ActiveVehiclesMeter;
+import org.gu.fms.server.subscription.FmsFeatures;
 import org.gu.fms.server.vehicle.api.VehicleRequest;
 import org.gu.fms.server.vehicle.api.VehicleView;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -22,10 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Collectors;
 
 /**
@@ -92,6 +90,9 @@ public class VehicleService {
         }
         checkCategory(org.getId(), vehicle.categoryId(), null, errors);
         ValidationException.throwIfAny(errors);
+        if (vehicle.repairThreshold() != null) {
+            subscription.requireFeature(FmsFeatures.REPAIR_THRESHOLD);
+        }
 
         if (VehicleFleetRules.countsTowardLimit(vehicle.status())) {
             subscription.ensureWithinLimit(ActiveVehiclesMeter.KEY.value(), 1);
@@ -127,6 +128,10 @@ public class VehicleService {
         }
         checkCategory(org.getId(), vehicle.categoryId(), previousCategory, errors);
         ValidationException.throwIfAny(errors);
+        // Repair threshold = Standard (decision of 06/12/2026). After a downgrade the stored threshold stays as is.
+        if (!Objects.equals(vehicle.repairThreshold(), entity.toDomain(org.currencyUnit()).repairThreshold())) {
+            subscription.requireFeature(FmsFeatures.REPAIR_THRESHOLD);
+        }
 
         // Returning to the fleet (e.g. INACTIVE -> ACTIVE) takes a slot of the plan again.
         if (!VehicleFleetRules.countsTowardLimit(previousStatus) && VehicleFleetRules.countsTowardLimit(vehicle.status())) {

@@ -1,27 +1,17 @@
-server:
-  port: 8080
-
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health
-
 spring:
   application:
     name: fms-server
-
-  # Local runs use the dev profile (stub tenant, demo organization). Production sets SPRING_PROFILES_ACTIVE=prod.
+  # Local runs use the dev profile (stub tenant, demo organisation). Production sets SPRING_PROFILES_ACTIVE=prod.
   profiles:
     default: dev
   datasource:
-    url: ${FMS_DB_URL:jdbc:postgresql://localhost:5432/fmsdb}
-    username: ${FMS_DB_USERNAME:postgres}
-    password: ${FMS_DB_PASSWORD:password}
+    url: ${FMS_DB_URL:jdbc:postgresql://localhost:5432/fms}
+    username: ${FMS_DB_USER:fms}
+    password: ${FMS_DB_PASSWORD:fms}
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: validate
+      ddl-auto: validate          # schema is owned by Flyway; Hibernate only checks it
     properties:
       hibernate:
         jdbc:
@@ -47,20 +37,27 @@ spring:
           timeout: 10000
           writetimeout: 10000
 
+server:
+  port: 8080
+  # Behind the reverse proxy (TLS, rate limits), set FMS_FORWARD_HEADERS=native so the client IP is recorded.
+  request:
+    header:
+      forwarded:
+        strategy: ${FMS_FORWARD_HEADERS:none}
+
 # ---------------------------------------------------------------- background jobs (JobRunr)
 # Jobs are stored in PostgreSQL (schema jobrunr, created by Flyway V3; JobRunr creates and upgrades its tables there).
 # Every instance processes jobs; each job runs on one instance at a time. Recurring jobs: platform/jobs/*Job.
-
 jobrunr:
   database:
     table-prefix: "jobrunr."
   background-job-server:
     enabled: true
-    worker-count: 4
-    poll-interval-in-seconds: 5
+    worker-count: 4                       # jobs in parallel per instance; each may hold a database connection
+    poll-interval-in-seconds: 5           # the minimum JobRunr allows: e-mail codes leave within ~5 s
   jobs:
     default-number-of-retries: 4
-    retry-back-off-time-seed: 8
+    retry-back-off-time-seed: 8           # retry n waits 8^n s: 8 s, 64 s, ~8.5 min, ~68 min
   dashboard:
     enabled: ${FMS_JOBS_DASHBOARD:false}  # never exposed to the internet (JobsDashboardGuard)
     port: ${FMS_JOBS_DASHBOARD_PORT:8000}
@@ -68,6 +65,12 @@ jobrunr:
     password: ${FMS_JOBS_DASHBOARD_PASSWORD:}
   miscellaneous:
     allow-anonymous-data-usage: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
 
 # ---------------------------------------------------------------- FMS
 fms:
@@ -91,16 +94,20 @@ fms:
     code-max-sends: 4
     resend-delay: 60s
   billing:
-    payment-methods: [ MTN_MOMO, AIRTEL_MONEY, CARD ]
+    payment-methods: [MTN_MOMO, AIRTEL_MONEY, CARD]
 
 # ---------------------------------------------------------------- GU Subscription
-# Only features that the code gates are listed (see saas/gu-subscription-library.md).
+# Only features that the code gates are listed (see saas/gu-subscription-library.md and FmsFeatures).
+# Settings (ADR SaaS-003): repair_threshold and advanced_provisions are Standard.
+# INSERT_MISSING writes a plan only the first time its code appears: a feature added here later does NOT reach a
+# database where the plan already exists (to change it there: PlanRepository.save, or OVERWRITE in development).
 # Prices are not set yet: invoices fail with price_not_found until they are added.
-
 gu:
   subscription:
     zone: Africa/Brazzaville
     grace-days: 7
+    maintenance:
+      enabled: false                      # replaced by the JobRunr job SubscriptionMaintenanceJob
     trial:
       days: 15
       plan: STANDARD
@@ -111,7 +118,7 @@ gu:
       seed-mode: INSERT_MISSING
       plans:
         - code: BASIC
-          name: Basique
+          name: Basic
           rank: 10
           features: []
           limits:
@@ -125,7 +132,7 @@ gu:
           rank: 20
           trial-eligible: true
           features: [mobile_money_payouts, batch_salary_payments, advanced_reports, syscohada_export,
-                     excel_export, bulk_import]
+                     excel_export, bulk_import, repair_threshold, advanced_provisions]
           limits:
             - { key: active_vehicles, max: 25 }
             - { key: users, max: 5 }

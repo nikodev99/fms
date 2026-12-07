@@ -19,4 +19,9 @@ public interface VehicleRepository extends JpaRepository<VehicleEntity, Long> {
     boolean existsByOrganisationIdAndRegistrationAndIdNot(Long organisationId, String registration, Long id);
 
     long countByOrganisationIdAndStatusNotIn(Long organisationId, Collection<VehicleStatus> statuses);
+
+    /** An amount is recorded on a vehicle (Settings › Regional: the currency is then frozen). */
+    boolean existsByOrganisationIdAndPurchasePriceIsNotNull(Long organisationId);
+
+    boolean existsByOrganisationIdAndRepairThresholdIsNotNull(Long organisationId);
 }

@@ -8,6 +8,7 @@ import org.gu.fms.server.platform.security.PasswordHasher;
 import org.gu.fms.server.tenant.NoTenantException;
 import org.springframework.http.*;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -23,10 +24,17 @@ import java.util.Map;
  * exactly like the desktop does with messages.properties.
  * <pre>
  * validation_failed        422  errors: [{field, messageKey, args}]
- * stale_data               409  reload the record
+ * stale_data               409  reload the record (also a concurrent save detected at commit)
  * not_found                404
- * authentication_required  401
+ * authentication_required  401  no or expired access token (the web then tries the refresh cookie once)
+ * access_denied            403  the role does not allow it (e.g. subscription choice: owner only)
  * malformed_request        400
+ * server_busy              503  too many password checks at once (Retry-After)
+ * payment_unavailable      503  no payment gateway configured
+ * Sign-in refusals (AuthException): invalid_credentials 401, email_not_verified 403, account_disabled 403,
+ * account_locked 423 (retryAfterSeconds), code_invalid 400 (attemptsLeft), code_expired 410, too_soon 429
+ * (retryAfterSeconds), too_many_codes 429, token_invalid 400, token_expired 410, session_invalid 401,
+ * refresh_race 401, client_header_required 403.
  * </pre>
  * Subscription errors (402/403) are produced by the gu-subscription library's own handler.
  */
@@ -45,6 +53,13 @@ public class ApiProblemHandler {
     @ExceptionHandler(StaleDataException.class)
     ProblemDetail stale(StaleDataException e) {
         return problem(HttpStatus.CONFLICT, "stale_data", "Modified by someone else", e.getMessage());
+    }
+
+    /** Two saves of the same row at the same moment: the second fails on the @Version column at commit. */
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    ProblemDetail staleAtCommit(ObjectOptimisticLockingFailureException e) {
+        return problem(HttpStatus.CONFLICT, "stale_data", "Modified by someone else",
+                "The record was modified by someone else");
     }
 
     @ExceptionHandler(NotFoundException.class)

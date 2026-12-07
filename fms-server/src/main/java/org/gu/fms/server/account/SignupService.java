@@ -3,6 +3,7 @@ package org.gu.fms.server.account;
 import org.gu.fms.domain.common.ValidationException;
 import org.gu.fms.domain.security.AccountRules;
 import org.gu.fms.domain.security.SignUp;
+import org.gu.fms.server.org.OrganisationDefaults;
 import org.gu.fms.server.org.OrganizationEntity;
 import org.gu.fms.server.org.OrganizationRepository;
 import org.gu.fms.server.platform.audit.AuditLog;
@@ -28,7 +29,7 @@ import java.util.Optional;
  * <ol>
  *   <li>the form is validated with the shared {@link AccountRules}; the request is stored with the password hash
  *       and a verification link is e-mailed. Nothing else exists yet;</li>
- *   <li>the click on the link creates, in one transaction, the organisation (with its default vehicle categories),
+ *   <li>the click on the link creates, in one transaction, the organisation (with its default settings and categories),
  *       the owner's account and membership, and opens a session. No subscription: the owner chooses next
  *       (trial or paid plan).</li>
  * </ol>
@@ -42,7 +43,7 @@ public class SignupService {
     private final UserAccountRepository users;
     private final MembershipRepository memberships;
     private final OrganizationRepository organisations;
-    private final VehicleCategoryService categories;
+    private final OrganisationDefaults defaults;
     private final Sessions sessions;
     private final SecurityEvents events;
     private final AuditLog audit;
@@ -57,14 +58,14 @@ public class SignupService {
 
     public SignupService(SignupRequestRepository signups, UserAccountRepository users,
                          MembershipRepository memberships, OrganizationRepository organisations,
-                         VehicleCategoryService categories, Sessions sessions, SecurityEvents events, AuditLog audit,
+                         OrganisationDefaults defaults, Sessions sessions, SecurityEvents events, AuditLog audit,
                          PasswordHasher passwords, SecretTokens tokens, MailOutbox mail, EmailTemplates templates,
                          MeViews meViews, SecurityProperties properties, TransactionTemplate tx, Clock clock) {
         this.signups = signups;
         this.users = users;
         this.memberships = memberships;
         this.organisations = organisations;
-        this.categories = categories;
+        this.defaults = defaults;
         this.sessions = sessions;
         this.events = events;
         this.audit = audit;
@@ -146,7 +147,7 @@ public class SignupService {
             long userId = user.getId();
             MembershipEntity membership = memberships.save(new MembershipEntity(userId, organisationId, Role.OWNER, now));
             TenantContext.callAs(organisationId, "user:" + userId, () -> {
-                categories.seedDefaultsIfEmpty(organisationId);
+                defaults.seed(organisationId);
                 Map<String, Object> created = new LinkedHashMap<>();
                 created.put("name", organisation.getName());
                 created.put("currency", organisation.getCurrency());

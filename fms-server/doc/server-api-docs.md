@@ -1,6 +1,6 @@
-# FMS Server + Web — slice 2 (accounts, jobs, subscription choice)
+# FMS Server + Web — slice 3 (settings)
 
-Spring Boot 4.2 · Java 25 · PostgreSQL 17 · Spring Data JPA · JobRunr 9.1 · React 19 + antd 6 · version 0.2.0-SNAPSHOT
+Spring Boot 4.2 · Java 25 · PostgreSQL 17 · Spring Data JPA · JobRunr 9.1 · React 19 + antd 6 · version 0.3.0-SNAPSHOT
 
 ## What this slice contains
 
@@ -9,8 +9,9 @@ Spring Boot 4.2 · Java 25 · PostgreSQL 17 · Spring Data JPA · JobRunr 9.1 ·
 | Accounts | Sign-up with e-mail verification, sign-in, optional 2-step verification by e-mail code, forgotten password, refresh-token rotation, security trail. See `docs/saas/adr-002-accounts-jobs-onboarding.md` |
 | Subscription choice (owner) | Free trial with optional consent to automatic payment, or a paid plan now (dev: simulated payment → celebration → dashboard) |
 | Background jobs | JobRunr, shared by all instances through PostgreSQL: one job per outbox e-mail (with retries), outbox catch-up, security cleanup, subscription maintenance |
+| Settings (slice 3) | The desktop's settings, per organisation, with the same domain rules: start and closings, company (logo), region, vehicle categories, document and maintenance types, thresholds and alerts, collections and recovery, transaction categories, contributions, ITS, payroll recoveries, provisions. Fixed rights of the four roles; Standard-only fields locked (`repair_threshold`, `advanced_provisions`). See `docs/saas/adr-003-settings.md` |
 | Slice 1 | Vehicles, categories, audit journal, plan limit — now behind real authentication |
-| Not yet | Team members, TOTP, GU Pay, the other modules |
+| Not yet | Team members (invitations), reprises d'ouverture (with Accounts/Drivers), TOTP, GU Pay, the other modules |
 
 ## Run it locally
 
@@ -80,7 +81,17 @@ Every other `/api` call needs `Authorization: Bearer <accessToken>`.
 | POST | `/api/billing/checkout` `{plan, billingCycle, paymentMethod, payerPhone}` | owner only; `PAID` (dev) / `REDIRECT` (GU Pay) / 503 `payment_unavailable` |
 | PUT | `/api/billing/preference` `{autoRenew, …, version}` | owner only; automatic payment on/off |
 | GET | `/api/subscription/current`, `/usage`, `/plans`, `/invoices`, `/history` | gu-subscription |
-| GET/POST/PUT | `/api/vehicles`, `/api/vehicle-categories` | unchanged (slice 1) |
+| GET/POST/PUT | `/api/vehicles` | the repair threshold needs `repair_threshold` (Standard) to be set or changed |
+
+### Settings (every member reads; who writes: `SettingsSection`)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/settings/access` | sections the user may change (`editable`, `reason` ROLE / SUBSCRIPTION), gated features with `availableIn` |
+| GET/PUT | `/api/settings/operations` · `/company` · `/regional` · `/fleet` · `/collection-policy` · `/its` · `/recoveries` | forms; PUT carries the loaded `version` (409 `stale_data`) |
+| GET/PUT/DELETE | `/api/settings/company/logo` | raw PNG/JPEG body, 2 MB; read through the API only |
+| GET/POST/PUT/DELETE | `/api/vehicle-categories` · `/api/document-types` · `/api/maintenance-types` · `/api/transaction-categories` | DELETE `?version=n`: 422 `reference.inUse` while used, `reference.systemLocked` for system items |
+| GET/POST/PUT | `/api/payroll-contributions` · `/api/its-bands` (+ GET `/incomplete`) · `/api/allocation-rules` | never deleted (dated rows, deactivation) |
 
 ### Errors (RFC 9457, branch on `code`)
 
@@ -117,9 +128,21 @@ fms-server/src/main/java/com/globalunderscore/fms/server
 ├── billing             OnboardingService (trial, checkout, preference), CheckoutGateway,
 │   │                   SimulatedCheckoutGateway (dev only), BillingPreferenceEntity + repository
 │   └── api             BillingController (owner only)
-├── organisation        OrganisationEntity (currency, time zone), OrganisationService
-├── subscription        FmsSubscriberResolver, ActiveVehiclesMeter
-├── vehicle             unchanged
+├── platform/crud       ReferenceService + ReferenceController (generic create/update/delete of a reference list),
+│                       TenantEntity, TenantRepository, CrudContext, Inputs
+├── platform/files      StoredFileEntity (files in the database, no public URL), ImageKind
+├── organisation        OrganisationEntity (country, currency, time zone, version), OrganisationService,
+│                       OrganisationDefaults (delivered settings of a new organisation)
+├── settings            SettingsSection (rights of the roles), SettingsAccess (role + subscription + features),
+│   │                   SettingsStore (key → text, versioned per form), SettingsFormService (generic form) and the
+│   │                   forms: Operations, Company (logo), Regional, FleetPreferences, CollectionPolicy, ItsSettings,
+│   │                   RecoveryPolicy
+│   └── api             SettingsController, forms
+├── document · maintenance · finance · payroll · allocation
+│                       one ReferenceService + controller per list (document types, maintenance types, transaction
+│                       categories, contributions, ITS bands, provisions with AllocationPlanRules)
+├── subscription        FmsSubscriberResolver, ActiveVehiclesMeter, FmsFeatures (gated feature keys)
+├── vehicle             categories now editable; threshold gated by repair_threshold
 └── dev                 DevDataInitializer (dev profile only)
 ```
 
@@ -127,16 +150,17 @@ Rule for every module, same as `features/vehicle` on the desktop: the JPA entity
 the `fms-domain` record, runs the domain rules, adds the database checks, and writes the audit row in the same
 transaction. Persistence is Spring Data JPA everywhere. A row that changes under concurrent requests (failed-login
 counter, codes, refresh tokens, reset links, outbox rows) is loaded first with `@Lock(PESSIMISTIC_WRITE)` and then
-changed through the entity; revocations and cleanups are JPQL bulk statements. The only native query is the sign-up
-upsert (`INSERT ... ON CONFLICT`). Not JPA, on purpose: gu-subscription's own JDBC, and JobRunr's tables.
+changed through the entity; revocations and cleanups are JPQL bulk statements. Two native queries: the sign-up upsert
+(`INSERT ... ON CONFLICT`) and the call of the V5 function that seeds a new organisation's settings (one definition of
+the defaults, shared with the migration). Not JPA, on purpose: gu-subscription's own JDBC, and JobRunr's tables.
 
 ## Verification status of this slice
 
 | Part | How it was checked |
 |---|---|
-| `fms-server` Java | Compiled (JDK 21, `-Xlint:all`, no warning) against the real `fms-domain` and `gu-subscription-core`, with stand-ins for the Spring / Spring Data JPA / Hibernate / Spring Security / JobRunr / Nimbus / Jakarta Mail APIs (no Maven Central access here). 21 unit tests run. **Not compiled against Spring Boot 4.2, not started**: entity mappings and JPQL are first checked at startup |
-| Migrations | V1–V4 applied on PostgreSQL 16, plus JobRunr 9.1's own migrations in schema `jobrunr`; constraints and triggers refuse what they must; the native upsert and the SQL equivalent of every JPQL statement executed |
-| `apps/web` | `tsc` strict, `vite build`, 12 unit tests; all screens checked in Chrome (1360 px and 390 px) against a mock of this API |
+| `fms-server` Java | Slice 3: the new and changed classes compiled (JDK 21, `-Xlint:all`, no warning) with the real `fms-domain` and `gu-subscription-core` and stand-ins for the Spring / JPA / Hibernate / Security APIs (no Maven Central access here); the account, billing, mail and jobs packages were not recompiled (only a field type changed in SignupService and DevDataInitializer). New unit tests run (allocation plan rule, role rights, rest days, image detection) with the domain's 109 tests. **Not compiled against Spring Boot 4.2, not started**: entity mappings and derived queries are first checked at startup |
+| Migrations | V1–V5 applied on PostgreSQL 16; V5's seed function run twice (second run inserts nothing); system-category trigger, single open ITS band, allocation value check, case-insensitive unique names, file size check exercised |
+| `apps/web` | `tsc` strict, `vite build`, unit tests; settings screens checked in Chrome (1360 px and 390 px) against a mock of this API, as owner on Basic and as fleet manager on Standard |
 
 First thing to do: `mvn -pl fms-server -am verify`, then start it and send me any error. Likely spots if Boot 4.2
 differs from what was assumed: the `HttpSecurity` lambdas in `SecurityConfig`, the BouncyCastle version in the pom,

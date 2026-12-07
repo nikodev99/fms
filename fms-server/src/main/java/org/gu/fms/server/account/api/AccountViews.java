@@ -12,7 +12,8 @@ public final class AccountViews {
     private AccountViews() {
     }
 
-    public record OrganisationView(long id, String name, String currency, String timeZone) {
+    /** @param currencyDigits decimals of the currency: amounts in the API are minor units (XAF: 0) */
+    public record OrganisationView(long id, String name, String currency, int currencyDigits, String timeZone) {
     }
 
     /** GET /api/me, and the {@code me} part of a successful sign-in. */
@@ -22,7 +23,8 @@ public final class AccountViews {
         public static MeView of(UserAccountEntity user, MembershipEntity membership, OrganizationEntity organisation) {
             return new MeView(user.getId(), user.getFullName(), user.getEmail(), user.getPhone(),
                     membership.getRole().name(), user.isTwoFactorEnabled(), new OrganisationView(organisation.getId(),
-                    organisation.getName(), organisation.getCurrency(), organisation.getTimeZone()));
+                    organisation.getName(), organisation.getCurrency(), organisation.getCurrencyDigits(),
+                    organisation.getTimeZone()));
         }
     }
 

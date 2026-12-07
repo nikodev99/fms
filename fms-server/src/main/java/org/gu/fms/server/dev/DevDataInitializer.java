@@ -10,11 +10,11 @@ import com.globalunderscore.subscription.core.model.Money;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.gu.fms.server.account.*;
+import org.gu.fms.server.org.OrganisationDefaults;
 import org.gu.fms.server.org.OrganizationEntity;
 import org.gu.fms.server.org.OrganizationRepository;
 import org.gu.fms.server.platform.security.PasswordHasher;
 import org.gu.fms.server.tenant.TenantContext;
-import org.gu.fms.server.vehicle.VehicleCategoryService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -24,11 +24,18 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * DEV ONLY: stands in for the future sign-up flow. Creates the demo organisation once, with the default vehicle
- * categories and a 15-day Standard trial, exactly what registration will do.
+ * DEV ONLY, run at startup, idempotent:
+ * <ul>
+ *   <li>a demo organisation with a verified owner account (application-dev.yml: fms.dev.*), default settings
+ *       and categories, and a 15-day Standard trial, to sign in without going through the e-mails;</li>
+ *   <li>PLACEHOLDER prices on the plans that have none, so the payment screen can be tried. They are not the
+ *       commercial prices (not decided) and exist only in the development database.</li>
+ * </ul>
+ * New sign-ups go through the real flow (Mailpit shows the e-mails: http://localhost:8025).
  */
 @Component
 @Profile("dev")
@@ -42,7 +49,7 @@ public class DevDataInitializer implements ApplicationRunner {
     private final OrganizationRepository organisations;
     private final UserAccountRepository users;
     private final MembershipRepository memberships;
-    private final VehicleCategoryService categories;
+    private final OrganisationDefaults defaults;
     private final SubscriptionService subscriptions;
     private final PlanRepository plans;
     private final PasswordHasher passwords;
@@ -53,7 +60,7 @@ public class DevDataInitializer implements ApplicationRunner {
     private final String ownerPassword;
 
     public DevDataInitializer(OrganizationRepository organisations, UserAccountRepository users,
-                              MembershipRepository memberships, VehicleCategoryService categories, SubscriptionService subscriptions,
+                              MembershipRepository memberships, OrganisationDefaults defaults, SubscriptionService subscriptions,
                               PlanRepository plans, PasswordHasher passwords, TransactionTemplate tx, Clock clock,
                               @Value("${fms.dev.organisation-name}") String organisationName,
                               @Value("${fms.dev.owner-email}") String ownerEmail,
@@ -61,7 +68,7 @@ public class DevDataInitializer implements ApplicationRunner {
         this.organisations = organisations;
         this.users = users;
         this.memberships = memberships;
-        this.categories = categories;
+        this.defaults = defaults;
         this.subscriptions = subscriptions;
         this.plans = plans;
         this.passwords = passwords;
@@ -87,7 +94,7 @@ public class DevDataInitializer implements ApplicationRunner {
                     hash, now)).getId();
             memberships.save(new MembershipEntity(userId, org.getId(), Role.OWNER, now));
             TenantContext.callAs(org.getId(), "system", () -> {
-                categories.seedDefaultsIfEmpty(org.getId());
+                defaults.seed(org.getId());
                 SubscriberId subscriber = SubscriberId.of(org.getId());
                 if (subscriptions.find(subscriber).isEmpty()) {
                     subscriptions.startTrial(subscriber, Actor.SYSTEM);
@@ -104,10 +111,9 @@ public class DevDataInitializer implements ApplicationRunner {
             if (!plan.prices().isEmpty() || monthly == null) {
                 continue;
             }
-            Map<BillingCycle, Money> prices = Map.of(
-                    BillingCycle.MONTHLY, Money.of(monthly, "XAF"),
-                    BillingCycle.ANNUAL, Money.of(monthly * 10, "XAF")
-            );
+            EnumMap<BillingCycle, Money> prices = new EnumMap<>(BillingCycle.class);
+            prices.put(BillingCycle.MONTHLY, Money.of(monthly, "XAF"));
+            prices.put(BillingCycle.ANNUAL, Money.of(monthly * 10, "XAF"));
             plans.save(new Plan(plan.code(), plan.name(), plan.description(), plan.active(), plan.trialEligible(),
                     plan.rank(), plan.features(), plan.limits(), prices));
             log.warn("DEV: placeholder prices set on plan " + plan.code() + " (not commercial prices)");

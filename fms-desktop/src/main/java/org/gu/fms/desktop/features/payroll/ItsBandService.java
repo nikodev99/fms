@@ -8,6 +8,7 @@ import org.gu.fms.desktop.platform.services.AuditedCrudService;
 import org.gu.fms.desktop.platform.settings.AppSettings;
 import org.gu.fms.domain.common.FieldError;
 import org.gu.fms.domain.payroll.ItsBand;
+import org.gu.fms.domain.payroll.ItsBandRules;
 import org.gu.fms.domain.payroll.ItsScale;
 
 import java.time.Clock;
@@ -43,44 +44,16 @@ public final class ItsBandService extends AuditedCrudService<ItsBand> {
         return b;
     }
 
+    /** Règles partagées avec le SaaS : {@link ItsBandRules}. */
     @Override
     protected List<FieldError> validate(ItsBand b, LocalDate today) {
-        List<FieldError> errors = new ArrayList<>();
-        if (b.effectiveFrom() == null) {
-            errors.add(FieldError.of("effectiveFrom", "validation.required"));
-        }
-        if ((b.rate() == null) == (b.fixedAmount() == null)) {
-            errors.add(FieldError.of("rate", "its.band.rateOrFixed"));
-        }
-        if (b.upTo() != null && !b.upTo().isPositive()) {
-            errors.add(FieldError.of("upTo", "validation.positive"));
-        }
-        if (b.fixedAmount() != null && b.fixedAmount().isNegative()) {
-            errors.add(FieldError.of("fixedAmount", "validation.notNegative"));
-        }
-        return errors;
+        return ItsBandRules.validate(b);
     }
 
     @Override
     protected void check(ItsBand b, ItsBand before, List<FieldError> errors) {
-        if (b.effectiveFrom() == null) {
-            return;
-        }
-        List<ItsBand> scale = new ArrayList<>();
-        for (ItsBand other : bands.findByEffectiveFrom(b.effectiveFrom())) {
-            if (!Objects.equals(other.id(), b.id())) {
-                if (Objects.equals(other.upTo(), b.upTo())) {
-                    errors.add(FieldError.of("upTo", "its.band.duplicate"));
-                    return;
-                }
-                scale.add(other);
-            }
-        }
-        scale.add(b);
-        for (FieldError e : ItsScale.validate(scale)) {
-            if (!"its.scale.lastOpen".equals(e.messageKey())) {
-                errors.add(e);
-            }
+        if (b.effectiveFrom() != null) {
+            errors.addAll(ItsBandRules.checkInScale(b, bands.findByEffectiveFrom(b.effectiveFrom())));
         }
     }
 

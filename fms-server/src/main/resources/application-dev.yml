@@ -1,11 +1,20 @@
-# Development only. Never activate in production: every request is attached to the demo organisation.
+# Development only. Never activate in production: fixed secrets, simulated payments, demo account.
+spring:
+  mail:                                   # Mailpit (docker compose): every e-mail at http://localhost:8025
+    host: localhost
+    port: 1025
+    properties:
+      mail.smtp.auth: false
+      mail.smtp.starttls.enable: false
+      mail.smtp.starttls.required: false
+
 fms:
   dev:
-    organisation-name: "Organisation de demo"
+    organisation-name: "Organisation de démonstration"
     owner-email: proprietaire@fms.local
     owner-password: demo-fms-2026
   web:
-    base-url: http://localhost:3000
+    base-url: http://localhost:5173
   mail:
     from: "FMS (dev) <no-reply@fms.local>"
   security:
@@ -14,23 +23,17 @@ fms:
     token-secret: FnAChCtOvH49ixj0plFLcIEIvhSFaio4R052f3WRGlM5OvaO8/GI3aZy5982nWd3
     cookie-secure: false
 
+jobrunr:
+  dashboard:
+    enabled: true                         # http://localhost:8000/dashboard (no password: dev only)
+
 logging:
   level:
     com.globalunderscore: DEBUG
 
-spring:
-  mail:
-    host: localhost
-    port: 1025
-    properties:
-      mail:
-        smtp:
-          auth: false
-          starttls:
-            enabled: false
-            required: false
-
-
-jobrunr:
-  dashboard:
-    enabled: true
+gu:
+  subscription:
+    catalog:
+      # Development: the plans always follow application.yml (features added later included). OVERWRITE replaces the
+      # stored plans at each start; DevDataInitializer then puts its placeholder prices back. Never in production.
+      seed-mode: OVERWRITE
