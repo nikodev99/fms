@@ -1,5 +1,9 @@
 # Development only. Never activate in production: fixed secrets, simulated payments, demo account.
 spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/fmsdb
+    username: postgres
+    password: password
   mail:                                   # Mailpit (docker compose): every e-mail at http://localhost:8025
     host: localhost
     port: 1025
