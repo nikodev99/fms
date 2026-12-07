@@ -13,6 +13,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.net.URI;
 import java.util.List;
@@ -25,6 +26,7 @@ import java.util.Map;
  * <pre>
  * validation_failed        422  errors: [{field, messageKey, args}]
  * stale_data               409  reload the record (also a concurrent save detected at commit)
+ * endpoint_not_found       404  no endpoint for the method and path (server older than the web application)
  * not_found                404
  * authentication_required  401  no or expired access token (the web then tries the refresh cookie once)
  * access_denied            403  the role does not allow it (e.g. subscription choice: owner only)
@@ -110,6 +112,16 @@ public class ApiProblemHandler {
     ProblemDetail malformed(Exception e) {
         return problem(HttpStatus.BAD_REQUEST, "malformed_request", "Malformed request",
                 "The request body or a parameter has an invalid format");
+    }
+
+    /**
+     * No endpoint for this method and path (Spring's default answer has no {@code code}, the web could only show
+     * "HTTP 404"). Usually a web application newer than the server it talks to.
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    ProblemDetail noEndpoint(NoResourceFoundException e) {
+        return problem(HttpStatus.NOT_FOUND, "endpoint_not_found", "No such endpoint",
+                "No endpoint for " + e.getHttpMethod() + " /" + e.getResourcePath());
     }
 
     private static Map<String, Object> toMap(FieldError f) {

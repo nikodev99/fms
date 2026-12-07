@@ -18,7 +18,7 @@ fms:
     owner-email: proprietaire@fms.local
     owner-password: demo-fms-2026
   web:
-    base-url: http://localhost:5173
+    base-url: http://localhost:3000
   mail:
     from: "FMS (dev) <no-reply@fms.local>"
   security:
