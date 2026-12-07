@@ -10,5 +10,5 @@ import org.gu.fms.server.platform.crud.VersionedRequest;
  * @param niu  numéro d'identification unique (tax)
  */
 public record CompanyForm(Long version, String name, String legalForm, String rccm, String niu, String address,
-                          String city, String phone, String email, boolean hasLogo) implements VersionedRequest {
+                          String city, String phone, String email, Boolean hasLogo) implements VersionedRequest {
 }

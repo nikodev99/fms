@@ -4,6 +4,8 @@ spring:
     url: jdbc:postgresql://localhost:5432/fmsdb
     username: postgres
     password: password
+  jpa:
+    show-sql: true
   mail:                                   # Mailpit (docker compose): every e-mail at http://localhost:8025
     host: localhost
     port: 1025
