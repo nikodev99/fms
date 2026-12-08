@@ -1,0 +1,63 @@
+@use "../abstracts" as *;
+
+// Alert centre (header bell), blocking dialog and banner (ADR SaaS-005).
+
+.fms-alert-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid $line;
+  border-left-width: 4px;
+  border-radius: $radius;
+  background: $surface;
+
+  &.fms-alert-critical {
+    border-left-color: #cf1322;
+  }
+
+  &.fms-alert-warning {
+    border-left-color: #d48806;
+  }
+
+  &.fms-alert-info {
+    border-left-color: $brand;
+  }
+}
+
+.fms-alert-actions {
+  justify-content: flex-end;
+  width: 100%;
+}
+
+.fms-alert-notify {
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border-radius: $radius;
+  background: $tint;
+}
+
+.fms-alert-banner {
+  margin-bottom: 16px;
+}
+
+// Inactive plan, cancelled intervention: still listed, visibly out of the count.
+.fms-row-muted td {
+  opacity: 0.55;
+}
+
+// Files and history of a document.
+.fms-file-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid $line-soft;
+}
+
+.fms-file-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}

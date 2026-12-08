@@ -17,8 +17,8 @@ import { useRequireSession } from "../useRequireSession";
 import { t } from "@/i18n/t.ts";
 import { Logo } from "./Logo";
 import {useSession} from "@/lib/session.ts";
-import type {ReactNode} from "react";
 import {IdleWarning} from "@/app/layout/IdleWarning.tsx";
+import {AlertBanner, AlertBell, AlertGate} from "@/features/alerts/AlertCenter.tsx";
 
 const { Sider, Header, Content } = Layout;
 
@@ -26,7 +26,7 @@ function toMenuItem(item: NavItem): NonNullable<MenuProps["items"]>[number] {
     return { key: item.id, icon: item.icon, label: t(item.labelKey) };
 }
 
-const THEME_ICONS: Record<ThemeMode, ReactNode> = {
+const THEME_ICONS: Record<ThemeMode, React.ReactNode> = {
     light: <SunOutlined />,
     dark: <MoonOutlined />,
     system: <DesktopOutlined />,
@@ -72,6 +72,7 @@ export function AppShell() {
     return (
         <Layout hasSider style={{ minHeight: "100vh" }}>
             {me && <IdleWarning timeoutMinutes={me.idleTimeoutMinutes ?? 30} />}
+            {me && <AlertGate />}
             <Sider
                 className="fms-sider"
                 width={SIDER_WIDTH}
@@ -119,6 +120,7 @@ export function AppShell() {
                     </Typography.Title>
                     <div className="fms-header-right">
                         <SubscriptionBadge />
+                        <AlertBell />
                         <Dropdown menu={themeMenu} trigger={["click"]}>
                             <Button type="text" aria-label={t("theme.label")} icon={THEME_ICONS[mode]} />
                         </Dropdown>
@@ -128,6 +130,7 @@ export function AppShell() {
                 </Header>
                 <Content className="fms-content">
                     <SubscriptionGate>
+                        <AlertBanner />
                         <Outlet />
                     </SubscriptionGate>
                 </Content>

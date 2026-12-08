@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { format, t } from "./t";
 import { formatMoney } from "../lib/format";
-import { navItemFor } from "../app/navigation.tsx";
+import { navItemFor } from "../app/navigation";
 
 // Intl uses narrow no-break spaces (U+202F) as French thousands separators.
-const normalise = (s: string) => s.replace(/[ ]/g, " ");
+const normalise = (s: string) => s.replace(/[  ]/g, " ");
 
 describe("t", () => {
     it("formats the desktop MessageFormat subset", () => {
@@ -39,5 +39,27 @@ describe("navItemFor", () => {
         expect(navItemFor("/vehicles")?.id).toBe("vehicles");
         expect(navItemFor("/vehicles/12")?.id).toBe("vehicles");
         expect(navItemFor("/unknown")).toBeUndefined();
+    });
+});
+
+describe("choice (desktop messages)", () => {
+    const plans = "{0,choice,0#Aucun plan|1#1 plan|1<{0,number,integer} plans}";
+
+    it("picks the branch of the number", () => {
+        expect(format(plans, [0])).toBe("Aucun plan");
+        expect(format(plans, [1])).toBe("1 plan");
+        expect(format(plans, [1500])).toBe("1 500 plans");
+    });
+
+    it("falls back to the first branch below every limit", () => {
+        expect(format("{0,choice,1#un|1<plusieurs}", [0])).toBe("un");
+    });
+
+    it("keeps the text around and the other placeholders", () => {
+        expect(format("{0,choice,1#1 fichier|1<{0} fichiers} pour {1}", [3, "BZ 300 A"])).toBe("3 fichiers pour BZ 300 A");
+    });
+
+    it("leaves a choice without its argument as it is", () => {
+        expect(format("{0,choice,1#a|1<b}", [])).toBe("{0,choice,1#a|1<b}");
     });
 });

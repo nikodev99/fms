@@ -14,6 +14,11 @@ import { ChoosePlanPage } from "../features/onboarding/ChoosePlanPage";
 import { PaymentPage } from "../features/onboarding/PaymentPage";
 import { SETTINGS_TABS, SettingsPage } from "@/features/settings/SettingsPage";
 import {getSession, restoreSession, signOutReason} from "@/lib/session";
+import {DRIVER_STATUSES} from "@/features/drivers/types.ts";
+import {DriversPage} from "@/features/drivers/DriversPage.tsx";
+import {MaintenancePage} from "@/features/maintenance/MaintenancePage.tsx";
+import {DocumentsPage} from "@/features/docs/DocumentsPage.tsx";
+import {DOCUMENT_STATUSES} from "@/features/docs/types.ts";
 
 /** Validates search params with zod; invalid values are dropped instead of crashing the page. */
 function searchOf<T extends z.ZodType<object>>(schema: T) {
@@ -103,6 +108,35 @@ const vehiclesRoute = createRoute({
     component: VehiclesPage,
 });
 
+const driversRoute = createRoute({
+    getParentRoute: () => appLayout,
+    path: "/drivers",
+    validateSearch: searchOf(z.object({
+        q: z.string().optional(),
+        status: z.enum(DRIVER_STATUSES).optional(),
+        tab: z.enum(["assignments"]).optional(),
+    })),
+    component: DriversPage,
+});
+
+const maintenanceRoute = createRoute({
+    getParentRoute: () => appLayout,
+    path: "/maintenance",
+    validateSearch: searchOf(z.object({ tab: z.enum(["events", "repairs"]).optional() })),
+    component: MaintenancePage,
+});
+
+const documentsRoute = createRoute({
+    getParentRoute: () => appLayout,
+    path: "/documents",
+    validateSearch: searchOf(z.object({
+        subject: z.enum(["VEHICLE", "DRIVER"]).optional(),
+        status: z.enum(DOCUMENT_STATUSES).optional(),
+        attention: z.boolean().optional(),
+    })),
+    component: DocumentsPage,
+});
+
 const settingsRoute = createRoute({
     getParentRoute: () => appLayout,
     path: "/settings",
@@ -133,9 +167,9 @@ const routeTree = rootRoute.addChildren([
         comingSoon("/collections", "nav.collections"),
         comingSoon("/transactions", "nav.transactions"),
         vehiclesRoute,
-        comingSoon("/drivers", "nav.drivers"),
-        comingSoon("/maintenance", "nav.maintenance"),
-        comingSoon("/documents", "nav.documents"),
+        driversRoute,
+        maintenanceRoute,
+        documentsRoute,
         comingSoon("/accounts", "nav.accounts"),
         comingSoon("/payroll", "nav.payroll"),
         comingSoon("/loans", "nav.loans"),

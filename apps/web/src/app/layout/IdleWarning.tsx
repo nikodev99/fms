@@ -12,7 +12,7 @@ export function IdleWarning({ timeoutMinutes }: { timeoutMinutes: number }) {
             open={phase.kind === "warning"}
             title={<span><ClockCircleOutlined style={{ marginInlineEnd: 8 }} />{t("idle.title")}</span>}
             closable={false}
-            mask={{closable: false}}
+            mask={{ closable: false }}
             keyboard={false}
             footer={[
                 <Button key="out" onClick={signOutNow}>{t("idle.signOut")}</Button>,

@@ -37,9 +37,9 @@ export const NAV_ITEMS: NavItem[] = [
     { id: "transactions", path: "/transactions", labelKey: "nav.transactions", icon: <SwapOutlined />, section: "nav.section.operations", ready: false },
 
     { id: "vehicles", path: "/vehicles", labelKey: "nav.vehicles", icon: <CarOutlined />, section: "nav.section.fleet", ready: true },
-    { id: "drivers", path: "/drivers", labelKey: "nav.drivers", icon: <TeamOutlined />, section: "nav.section.fleet", ready: false },
-    { id: "maintenance", path: "/maintenance", labelKey: "nav.maintenance", icon: <ToolOutlined />, section: "nav.section.fleet", ready: false },
-    { id: "documents", path: "/documents", labelKey: "nav.documents", icon: <FileTextOutlined />, section: "nav.section.fleet", ready: false },
+    { id: "drivers", path: "/drivers", labelKey: "nav.drivers", icon: <TeamOutlined />, section: "nav.section.fleet", ready: true },
+    { id: "maintenance", path: "/maintenance", labelKey: "nav.maintenance", icon: <ToolOutlined />, section: "nav.section.fleet", ready: true },
+    { id: "documents", path: "/documents", labelKey: "nav.documents", icon: <FileTextOutlined />, section: "nav.section.fleet", ready: true },
 
     { id: "accounts", path: "/accounts", labelKey: "nav.accounts", icon: <BankOutlined />, section: "nav.section.finance", ready: false },
     { id: "payroll", path: "/payroll", labelKey: "nav.payroll", icon: <SolutionOutlined />, section: "nav.section.finance", ready: false },

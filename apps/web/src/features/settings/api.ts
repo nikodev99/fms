@@ -16,11 +16,15 @@ export type SettingsSection =
 /** Feature keys of gu-subscription gated by Settings (server FmsFeatures). */
 export type SettingsFeature = "repair_threshold" | "advanced_provisions";
 
+export type ModuleArea = "FLEET";
+
 /** GET /api/settings/access (server SettingsAccess.AccessView). */
 export interface SettingsAccessView {
     role: string;
     canWrite: boolean;
     sections: Record<SettingsSection, { editable: boolean; reason: "ROLE" | "SUBSCRIPTION" | null }>;
+    /** What the member may change outside Settings (server ModuleArea): FLEET = vehicles, drivers, maintenance, documents. */
+    modules: Record<ModuleArea, { editable: boolean; reason: "ROLE" | "SUBSCRIPTION" | null }>;
     features: Record<SettingsFeature, { entitled: boolean; availableIn: string[] }>;
 }
 
