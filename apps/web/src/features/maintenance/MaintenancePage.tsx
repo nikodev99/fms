@@ -72,6 +72,13 @@ const eventColumns: TableColumnsType<MaintenanceEvent> = [
             <Tag color={s === "CANCELLED" ? "default" : "green"}>{t(`enum.MaintenanceEventStatus.${s}`)}</Tag>
         ),
     },
+    {
+        title: t("payment.column"),
+        key: "payment",
+        render: (_, e) => e.status === "CANCELLED" ? null : e.remaining > 0
+            ? <Tag color={e.paid > 0 ? "gold" : "red"}>{t("payment.remaining", formatMoney(e.remaining, e.currency))}</Tag>
+            : <Tag color="green">{t("payment.done")}</Tag>,
+    },
 ];
 
 function repairColumns(entitled: boolean): TableColumnsType<RepairRow> {
@@ -207,4 +214,3 @@ export function MaintenancePage() {
         </div>
     );
 }
-

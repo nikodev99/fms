@@ -61,6 +61,10 @@ export interface MaintenanceEvent {
     notes: string | null;
     currency: string;
     recordedAt: string;
+    /** Payments recorded (neither reversed nor reversals). */
+    paid: number;
+    /** Still to pay (0 for a cancelled intervention). */
+    remaining: number;
 }
 
 export interface MaintenanceEventRequest {

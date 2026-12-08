@@ -32,16 +32,16 @@ export interface NavItem {
 /** Mirror of the desktop AppRoutes: same entries, same order, same sections. */
 export const NAV_ITEMS: NavItem[] = [
     { id: "dashboard", path: "/", labelKey: "nav.dashboard", icon: <DashboardOutlined />, section: "nav.section.operations", ready: false },
-    { id: "cash", path: "/cash", labelKey: "nav.cash", icon: <CalculatorOutlined />, section: "nav.section.operations", ready: false },
-    { id: "collections", path: "/collections", labelKey: "nav.collections", icon: <MoneyCollectOutlined />, section: "nav.section.operations", ready: false },
-    { id: "transactions", path: "/transactions", labelKey: "nav.transactions", icon: <SwapOutlined />, section: "nav.section.operations", ready: false },
+    { id: "cash", path: "/cash", labelKey: "nav.cash", icon: <CalculatorOutlined />, section: "nav.section.operations", ready: true },
+    { id: "collections", path: "/collections", labelKey: "nav.collections", icon: <MoneyCollectOutlined />, section: "nav.section.operations", ready: true },
+    { id: "transactions", path: "/transactions", labelKey: "nav.transactions", icon: <SwapOutlined />, section: "nav.section.operations", ready: true },
 
     { id: "vehicles", path: "/vehicles", labelKey: "nav.vehicles", icon: <CarOutlined />, section: "nav.section.fleet", ready: true },
     { id: "drivers", path: "/drivers", labelKey: "nav.drivers", icon: <TeamOutlined />, section: "nav.section.fleet", ready: true },
     { id: "maintenance", path: "/maintenance", labelKey: "nav.maintenance", icon: <ToolOutlined />, section: "nav.section.fleet", ready: true },
     { id: "documents", path: "/documents", labelKey: "nav.documents", icon: <FileTextOutlined />, section: "nav.section.fleet", ready: true },
 
-    { id: "accounts", path: "/accounts", labelKey: "nav.accounts", icon: <BankOutlined />, section: "nav.section.finance", ready: false },
+    { id: "accounts", path: "/accounts", labelKey: "nav.accounts", icon: <BankOutlined />, section: "nav.section.finance", ready: true },
     { id: "payroll", path: "/payroll", labelKey: "nav.payroll", icon: <SolutionOutlined />, section: "nav.section.finance", ready: false },
     { id: "loans", path: "/loans", labelKey: "nav.loans", icon: <CreditCardOutlined />, section: "nav.section.finance", ready: false },
 

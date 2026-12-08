@@ -15,11 +15,13 @@ interface Props {
     /** Buttons on the left of the footer (cancel an intervention, delete a document...). */
     actions?: ReactNode;
     width?: number;
+    /** Shown under the form, outside it (not disabled with it): e.g. the payments of an intervention. */
+    after?: ReactNode;
     children: ReactNode;
 }
 
 /** Drawer of a form of the fleet modules: same layout, footer and error banner everywhere. */
-export function FormDrawer({ title, open, onClose, onSubmit, saving, errors, readOnly, actions, width = 560, children }: Props) {
+export function FormDrawer({ title, open, onClose, onSubmit, saving, errors, readOnly, actions, width = 560, after, children }: Props) {
     return (
         <Drawer
             title={title}
@@ -46,6 +48,7 @@ export function FormDrawer({ title, open, onClose, onSubmit, saving, errors, rea
                 {children}
                 <button type="submit" hidden />
             </Form>
+            {after}
         </Drawer>
     );
 }

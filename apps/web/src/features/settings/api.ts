@@ -17,7 +17,8 @@ export type SettingsSection =
 /** Feature keys of gu-subscription gated by Settings (server FmsFeatures). */
 export type SettingsFeature = "repair_threshold" | "advanced_provisions";
 
-export type ModuleArea = "FLEET";
+/** Server ModuleArea: FLEET (owner, fleet manager), CASH (owner, cashier), TREASURY (+ accountant), TREASURY_CONTROL (owner). */
+export type ModuleArea = "FLEET" | "CASH" | "TREASURY" | "TREASURY_CONTROL";
 
 /** GET /api/settings/access (server SettingsAccess.AccessView). */
 export interface SettingsAccessView {

@@ -17,6 +17,7 @@ import { applyServerErrors } from "@/lib/forms";
 import { errorMessage } from "@/lib/errors";
 import { API_DATE_FORMAT, DATE_FORMAT } from "@/lib/format";
 import { t } from "@/i18n/t";
+import {PaymentSection} from "@/features/maintenance/PaymentSection.tsx";
 
 const required = t("validation.required");
 
@@ -43,7 +44,8 @@ interface Props {
 
 /**
  * An intervention (service or repair, the nature comes from the type). Never deleted: "Cancel" keeps it with a reason
- * and stops counting it; a cancelled intervention is frozen. Its payment comes with the Treasury module.
+ * and stops counting it; a cancelled intervention is frozen. It is paid from here (treasury outflows linked to it); a
+ * paid intervention is not cancelled and its cost never goes below what was paid.
  */
 export function EventDrawer({ open, event, onClose }: Props) {
     const { message } = App.useApp();
@@ -134,7 +136,8 @@ export function EventDrawer({ open, event, onClose }: Props) {
                 saving={save.isPending}
                 errors={errors}
                 readOnly={!editable || cancelled}
-                actions={event && editable && !cancelled && (
+                after={event && !cancelled && <PaymentSection event={event} />}
+                actions={event && editable && !cancelled && event.paid === 0 && (
                     <Button danger icon={<StopOutlined />} onClick={() => { setReason(""); setCancelError(null); setCancelOpen(true); }}>
                         {t("event.cancel")}
                     </Button>

@@ -2,8 +2,8 @@
 export interface AppAlert {
     key: string;
     severity: "CRITICAL" | "WARNING" | "INFO";
-    kind: "SETUP" | "DOCUMENT" | "MAINTENANCE";
-    /** Menu route id where it is fixed: "documents", "maintenance", "settings". */
+    kind: "SETUP" | "DOCUMENT" | "MAINTENANCE" | "PAYMENT" | "DAILY_POINT" | "CLOSING";
+    /** Where it is fixed: "documents", "maintenance", "maintenance-events", "settings", "cash", "cash-closings". */
     route: string;
     titleKey: string;
     titleArgs: unknown[];
@@ -25,6 +25,10 @@ export function fixLocation(alert: AppAlert): { path: string; href: string } {
             return { path: "/settings", href: "/settings?tab=operations" };
         case "documents":
             return { path: "/documents", href: "/documents?attention=true" };
+        case "maintenance-events":
+            return { path: "/maintenance", href: "/maintenance?tab=events" };
+        case "cash-closings":
+            return { path: "/cash", href: "/cash?tab=closings" };
         default:
             return { path: `/${alert.route}`, href: `/${alert.route}` };
     }

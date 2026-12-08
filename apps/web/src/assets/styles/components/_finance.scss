@@ -1,0 +1,133 @@
+@use "../abstracts" as *;
+
+// Finance pages (ADR SaaS-006): figure tiles, amounts, calendar of collections.
+
+.fms-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.fms-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid $line;
+  border-radius: $radius;
+  background: $surface;
+
+  .fms-kpi-label {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+
+  .fms-kpi-value {
+    font-size: 20px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .fms-kpi-caption {
+    font-size: 12px;
+  }
+
+  &.fms-kpi-positive .fms-kpi-value {
+    color: $success;
+  }
+
+  &.fms-kpi-negative .fms-kpi-value {
+    color: #cf1322;
+  }
+
+  &.fms-kpi-warning .fms-kpi-value {
+    color: #d48806;
+  }
+}
+
+.fms-amount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+// Collection calendar: one row per driver, one cell per day
+.fms-calendar {
+  overflow-x: auto;
+
+  table {
+    border-collapse: separate;
+    border-spacing: 2px;
+    font-size: 12px;
+  }
+
+  th {
+    font-weight: 500;
+    color: var(--ant-color-text-secondary, #{$slate-400});
+    text-align: center;
+    padding: 2px;
+  }
+
+  th.fms-calendar-driver,
+  td.fms-calendar-driver {
+    text-align: left;
+    white-space: nowrap;
+    padding-right: 10px;
+    position: sticky;
+    left: 0;
+    background: $surface;
+  }
+
+  td.fms-calendar-total {
+    text-align: right;
+    white-space: nowrap;
+    padding-left: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .fms-calendar-cell {
+    width: 26px;
+    height: 26px;
+    border-radius: 4px;
+    border: 1px solid $line-soft;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: $white;
+    font-size: 10px;
+  }
+}
+
+.fms-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 12px;
+
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  i {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+  }
+}
+
+// Switch followed by its label, inside a form field
+.fms-switch-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+// Amount columns never wrap ("186 500 FCFA" on one line)
+.fms-nowrap {
+  white-space: nowrap;
+}

@@ -19,6 +19,10 @@ import {DriversPage} from "@/features/drivers/DriversPage.tsx";
 import {MaintenancePage} from "@/features/maintenance/MaintenancePage.tsx";
 import {DocumentsPage} from "@/features/docs/DocumentsPage.tsx";
 import {DOCUMENT_STATUSES} from "@/features/docs/types.ts";
+import {AccountsPage} from "@/features/treasury/AccountsPage.tsx";
+import {CollectionsPage} from "@/features/collections/CollectionsPage.tsx";
+import {CashPage} from "@/features/cash/CashPage.tsx";
+import {TransactionsPage} from "@/features/treasury/TransactionsPage.tsx";
 
 /** Validates search params with zod; invalid values are dropped instead of crashing the page. */
 function searchOf<T extends z.ZodType<object>>(schema: T) {
@@ -137,6 +141,33 @@ const documentsRoute = createRoute({
     component: DocumentsPage,
 });
 
+const cashRoute = createRoute({
+    getParentRoute: () => appLayout,
+    path: "/cash",
+    validateSearch: searchOf(z.object({ tab: z.enum(["closings"]).optional() })),
+    component: CashPage,
+});
+
+const collectionsRoute = createRoute({
+    getParentRoute: () => appLayout,
+    path: "/collections",
+    validateSearch: searchOf(z.object({ tab: z.enum(["calendar", "accounts"]).optional() })),
+    component: CollectionsPage,
+});
+
+const transactionsRoute = createRoute({
+    getParentRoute: () => appLayout,
+    path: "/transactions",
+    component: TransactionsPage,
+});
+
+const accountsRoute = createRoute({
+    getParentRoute: () => appLayout,
+    path: "/accounts",
+    validateSearch: searchOf(z.object({ tab: z.enum(["transfers"]).optional() })),
+    component: AccountsPage,
+});
+
 const settingsRoute = createRoute({
     getParentRoute: () => appLayout,
     path: "/settings",
@@ -163,14 +194,14 @@ const routeTree = rootRoute.addChildren([
     ]),
     appLayout.addChildren([
         comingSoon("/", "nav.dashboard"),
-        comingSoon("/cash", "nav.cash"),
-        comingSoon("/collections", "nav.collections"),
-        comingSoon("/transactions", "nav.transactions"),
+        cashRoute,
+        collectionsRoute,
+        transactionsRoute,
         vehiclesRoute,
         driversRoute,
         maintenanceRoute,
         documentsRoute,
-        comingSoon("/accounts", "nav.accounts"),
+        accountsRoute,
         comingSoon("/payroll", "nav.payroll"),
         comingSoon("/loans", "nav.loans"),
         comingSoon("/reports", "nav.reports"),

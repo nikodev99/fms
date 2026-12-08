@@ -4,8 +4,9 @@ import { errorMessage } from "@/lib/errors.ts";
 import { t } from "@/i18n/t.ts";
 
 /**
- * What the member may change in a module (server ModuleArea): owner and fleet manager change the fleet, the others
- * read. The server refuses anyway; this greys out what it would refuse.
+ * What the member may change in a module (server ModuleArea): the fleet (owner, fleet manager), the cash desk (owner,
+ * cashier), the treasury (owner, cashier, accountant), its control (owner). The others read. The server refuses anyway;
+ * this greys out what it would refuse.
  */
 export function useModuleAccess(area: ModuleArea = "FLEET") {
     const access = useSettingsAccess();
@@ -32,7 +33,7 @@ export function ModuleReadOnlyNotice({ area = "FLEET" }: { area?: ModuleArea }) 
             type="info"
             showIcon
             style={{ marginBottom: 16 }}
-            title={reason === "SUBSCRIPTION" ? t("settings.readOnly.subscription") : t("module.readOnly.role")}
+            title={reason === "SUBSCRIPTION" ? t("settings.readOnly.subscription") : t(`module.readOnly.role.${area}`)}
         />
     );
 }

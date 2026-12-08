@@ -14,7 +14,6 @@ export const driverKeys = {
     assignments: (filter: { driverId?: number; vehicleId?: number }) => ["assignments", filter] as const,
 };
 
-/** Everything a change of a driver, an assignment, a vehicle or a document can affect on screen. */
 export function useDrivers(filters: DriverFilters = {}) {
     const params = new URLSearchParams();
     if (filters.q) params.set("q", filters.q);
