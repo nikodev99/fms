@@ -1,0 +1,138 @@
+package org.gu.fms.server.alert;
+
+import org.gu.fms.domain.document.DocumentStatus;
+import org.gu.fms.domain.document.DocumentType.DocumentSubject;
+import org.gu.fms.domain.maintenance.DueStatus;
+import org.gu.fms.domain.maintenance.MaintenancePlan;
+import org.gu.fms.domain.vehicle.VehicleStatus;
+import org.gu.fms.server.doc.ComplianceService;
+import org.gu.fms.server.doc.api.ComplianceRowView;
+import org.gu.fms.server.main.MaintenancePlanService;
+import org.gu.fms.server.platform.crud.DisplayFormats;
+import org.gu.fms.server.settings.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * What needs an update, the SaaS twin of the desktop AlertService for the modules the SaaS has: start date, documents,
+ * maintenance plans (unpaid interventions, loans, daily points and closings come with their modules).
+ *
+ * Critical (blocking), as on the desktop: start date not chosen; expired document of a vehicle in service (ACTIVE) or
+ * of an active driver; overdue maintenance on an ACTIVE vehicle. The rest is a warning. A critical alert blocks only a
+ * member whose role can fix it ({@link AppAlert#blocking()}).
+ */
+@Service
+@Transactional(readOnly = true)
+public class AlertService {
+
+    private final ComplianceService compliance;
+    private final MaintenancePlanService maintenance;
+    private final OperationsSettingsService operations;
+    private final SettingsAccess access;
+
+    public AlertService(ComplianceService compliance, MaintenancePlanService maintenance,
+                        OperationsSettingsService operations, SettingsAccess access) {
+        this.compliance = compliance;
+        this.maintenance = maintenance;
+        this.operations = operations;
+        this.access = access;
+    }
+
+    /** Current alerts, critical first, then by date. */
+    public List<AppAlert> collect() {
+        List<AppAlert> alerts = new ArrayList<>();
+        startDate(alerts);
+        documents(alerts);
+        maintenance(alerts);
+        alerts.sort(Comparator.comparing(AppAlert::severity)
+                .thenComparing(a -> a.date() == null ? LocalDate.MAX : a.date()));
+        return List.copyOf(alerts);
+    }
+
+    /** Nothing is inferred: the start date must be chosen (Settings › Start and closings, owner). */
+    private void startDate(List<AppAlert> alerts) {
+        if (!operations.current().started()) {
+            alerts.add(alert("start", AppAlert.Severity.CRITICAL, AppAlert.Kind.SETUP, "settings",
+                    SettingsSection.OPERATIONS, "alert.start.missing", List.of(), "alert.start.missingDetail",
+                    List.of(), null, null, null));
+        }
+    }
+
+    private void documents(List<AppAlert> alerts) {
+        for (ComplianceRowView r : compliance.rows()) {
+            if (r.status() == DocumentStatus.VALID) {
+                continue;
+            }
+            boolean critical = r.status() == DocumentStatus.EXPIRED && r.ownerInService();
+            String owner = r.subject() == DocumentSubject.DRIVER && !r.vehicleLabel().isEmpty()
+                    ? r.ownerLabel() + " · " + r.vehicleLabel() : r.ownerLabel();
+            LocalDate expiry = r.document() == null ? null : r.document().expiresOn();
+            String detailKey;
+            List<Object> detailArgs;
+            if (expiry == null) {
+                detailKey = "alert.document.missingDetail";
+                detailArgs = List.of();
+            } else if (r.status() == DocumentStatus.EXPIRED) {
+                detailKey = "alert.document.expiredDetail";
+                detailArgs = List.of(DisplayFormats.date(expiry));
+            } else {
+                detailKey = "alert.document.expiringDetail";
+                detailArgs = List.of(DisplayFormats.date(expiry), r.daysLeft());
+            }
+            boolean vehicle = r.subject() == DocumentSubject.VEHICLE;
+            alerts.add(alert("doc:" + r.key(), critical ? AppAlert.Severity.CRITICAL : AppAlert.Severity.WARNING,
+                    AppAlert.Kind.DOCUMENT, "documents", ModuleArea.FLEET,
+                    "alert.document." + r.status().name().toLowerCase(Locale.ROOT), List.of(r.typeName(), owner),
+                    detailKey, detailArgs, vehicle ? r.ownerId() : null, vehicle ? null : r.ownerId(), expiry));
+        }
+    }
+
+    private void maintenance(List<AppAlert> alerts) {
+        for (MaintenancePlanService.ScheduledPlan s : maintenance.schedule()) {
+            VehicleStatus vs = s.vehicle().getStatus();
+            if (!s.plan().active() || vs == VehicleStatus.SOLD || vs == VehicleStatus.INACTIVE) {
+                continue;
+            }
+            if (s.status() != DueStatus.OVERDUE && s.status() != DueStatus.DUE_SOON) {
+                continue;
+            }
+            boolean critical = s.status() == DueStatus.OVERDUE && vs == VehicleStatus.ACTIVE;
+            MaintenancePlan e = s.effective();
+            String detailKey;
+            List<Object> detailArgs;
+            if (e.nextDueDate() != null && e.nextDueKm() != null) {
+                detailKey = "alert.maintenance.detail.both";
+                detailArgs = List.of(DisplayFormats.date(e.nextDueDate()), e.nextDueKm());
+            } else if (e.nextDueDate() != null) {
+                detailKey = "alert.maintenance.detail.date";
+                detailArgs = List.of(DisplayFormats.date(e.nextDueDate()));
+            } else {
+                detailKey = "alert.maintenance.detail.km";
+                detailArgs = List.of(e.nextDueKm());
+            }
+            alerts.add(alert("plan:" + s.plan().id(), critical ? AppAlert.Severity.CRITICAL : AppAlert.Severity.WARNING,
+                    AppAlert.Kind.MAINTENANCE, "maintenance", ModuleArea.FLEET,
+                    s.status() == DueStatus.OVERDUE ? "alert.maintenance.overdue" : "alert.maintenance.soon",
+                    List.of(s.type() == null ? "" : s.type().getName(), s.vehicle().getRegistration()), detailKey,
+                    detailArgs, s.vehicle().getId(), null, e.nextDueDate()));
+        }
+    }
+
+    private AppAlert alert(String key, AppAlert.Severity severity, AppAlert.Kind kind, String route, EditArea area,
+                           String titleKey, List<Object> titleArgs, String detailKey, List<Object> detailArgs,
+                           Long vehicleId, Long driverId, LocalDate date) {
+        boolean canFix = access.roleCanEdit(area);
+        boolean fleet = access.roleCanEdit(ModuleArea.FLEET);
+        AppAlert.OutOfService action = !fleet ? null
+                : vehicleId != null ? AppAlert.OutOfService.VEHICLE
+                : driverId != null ? AppAlert.OutOfService.DRIVER : null;
+        return new AppAlert(key, severity, kind, route, titleKey, titleArgs, detailKey, detailArgs, vehicleId, driverId,
+                date, canFix, severity == AppAlert.Severity.CRITICAL && canFix, action);
+    }
+}

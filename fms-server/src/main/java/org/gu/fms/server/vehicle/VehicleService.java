@@ -13,6 +13,8 @@ import org.gu.fms.server.platform.error.StaleDataException;
 import org.gu.fms.server.org.OrganizationEntity;
 import org.gu.fms.server.org.OrganizationService;
 import org.gu.fms.server.platform.audit.AuditLog;
+import org.gu.fms.server.settings.ModuleArea;
+import org.gu.fms.server.settings.SettingsAccess;
 import org.gu.fms.server.subscription.ActiveVehiclesMeter;
 import org.gu.fms.server.subscription.FmsFeatures;
 import org.gu.fms.server.vehicle.api.VehicleRequest;
@@ -43,16 +45,18 @@ public class VehicleService {
     private final SubscriptionGuard subscription;
     private final AuditLog audit;
     private final Clock clock;
+    private final SettingsAccess access;
 
     public VehicleService(VehicleRepository vehicles, VehicleCategoryRepository categories,
                           OrganizationService organisations, SubscriptionGuard subscription, AuditLog audit,
-                          Clock clock) {
+                          Clock clock, SettingsAccess access) {
         this.vehicles = vehicles;
         this.categories = categories;
         this.organisations = organisations;
         this.subscription = subscription;
         this.audit = audit;
         this.clock = clock;
+        this.access = access;
     }
 
     /**
@@ -79,6 +83,7 @@ public class VehicleService {
     @Transactional
     @RequiresWritableSubscription
     public VehicleView create(VehicleRequest request) {
+        access.requireEdit(ModuleArea.FLEET);
         OrganizationEntity org = organisations.current();
         CurrencyUnit currency = org.currencyUnit();
         Vehicle vehicle = VehicleRules.normalize(request.toDomain(null, 0, currency));
@@ -111,6 +116,7 @@ public class VehicleService {
     @Transactional
     @RequiresWritableSubscription
     public VehicleView update(long id, VehicleRequest request) {
+        access.requireEdit(ModuleArea.FLEET);
         OrganizationEntity org = organisations.current();
         VehicleEntity entity = load(id, org.getId());
         if (request.version() == null || request.version() != entity.getVersion()) {
@@ -144,6 +150,42 @@ public class VehicleService {
         VehicleView after = view(entity, org);
         audit.updated(AUDIT_TYPE, id, before, after, null);
         return after;
+    }
+
+    /**
+     * Status change decided by the application, not by the vehicle form: "out of service" from a critical alert
+     * (IMMOBILISED for a document, UNDER_MAINTENANCE for an overdue service). Same audit as a form update; the caller
+     * has checked the role. Returns the registration.
+     */
+    @Transactional
+    public String changeStatus(long id, VehicleStatus status, String reason) {
+        OrganizationEntity org = organisations.current();
+        VehicleEntity entity = load(id, org.getId());
+        if (entity.getStatus() == status) {
+            return entity.getRegistration();
+        }
+        VehicleView before = view(entity, org);
+        entity.apply(entity.toDomain(org.currencyUnit()).withStatus(status), clock.instant());
+        entity = vehicles.saveAndFlush(entity);
+        audit.updated(AUDIT_TYPE, id, before, view(entity, org), reason);
+        return entity.getRegistration();
+    }
+
+    /**
+     * Mileage read during an intervention: raised when higher than the known one, never lowered (desktop
+     * MaintenanceEventService). Audited with the intervention as the reason.
+     */
+    @Transactional
+    public void raiseMileage(long id, long mileage, String reason) {
+        OrganizationEntity org = organisations.current();
+        VehicleEntity entity = load(id, org.getId());
+        if (entity.getCurrentMileage() != null && entity.getCurrentMileage() >= mileage) {
+            return;
+        }
+        VehicleView before = view(entity, org);
+        entity.apply(entity.toDomain(org.currencyUnit()).withMileage(mileage), clock.instant());
+        entity = vehicles.saveAndFlush(entity);
+        audit.updated(AUDIT_TYPE, id, before, view(entity, org), reason);
     }
 
     // ------------------------------------------------------------------ internals

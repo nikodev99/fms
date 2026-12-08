@@ -82,13 +82,28 @@ Every other `/api` call needs `Authorization: Bearer <accessToken>`.
 | POST | `/api/billing/checkout` `{plan, billingCycle, paymentMethod, payerPhone}` | owner only; `PAID` (dev) / `REDIRECT` (GU Pay) / 503 `payment_unavailable` |
 | PUT | `/api/billing/preference` `{autoRenew, …, version}` | owner only; automatic payment on/off |
 | GET | `/api/subscription/current`, `/usage`, `/plans`, `/invoices`, `/history` | gu-subscription |
-| GET/POST/PUT | `/api/vehicles` | the repair threshold needs `repair_threshold` (Standard) to be set or changed |
+| GET/POST/PUT | `/api/vehicles` | owner and fleet manager write (`ModuleArea.FLEET`); the repair threshold needs `repair_threshold` (Standard) to be set or changed |
+
+### Fleet modules (every member reads; owner and fleet manager write — ADR SaaS-005)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET/POST/PUT | `/api/drivers` (`?q=&status=`) | never deleted; LEFT refused while assignments are open (`driver.status.openAssignments`) |
+| GET/POST/PUT | `/api/assignments` (`?driverId=` or `?vehicleId=`) | never deleted (end date); driver, vehicle and role fixed; overlaps refused (`AssignmentRules`) |
+| GET/POST/PUT | `/api/maintenance/plans` | due date and status computed on read (interventions, service date, Settings › Fleet delays) |
+| GET/POST/PUT | `/api/maintenance/events` · POST `/api/maintenance/events/{id}/cancel` `{version, reason}` | never deleted; a cancelled intervention is frozen; mileage raises the vehicle's |
+| GET | `/api/maintenance/repairs` | accumulated repairs per vehicle; threshold, share and level only with `repair_threshold` |
+| GET | `/api/documents/compliance` · `/api/documents?subject=&ownerId=&typeId=` (history) | |
+| POST/PUT/DELETE | `/api/documents` · `/{id}` · POST `/{id}/renew` | DELETE `?version=n`: current document only, its predecessor becomes current |
+| POST/GET/DELETE | `/api/documents/{id}/files?name=` (raw PDF/PNG/JPEG body, 10 MB) · `/api/documents/files/{fileId}` | counted against `storage_mb`; read through the API only |
+| GET | `/api/alerts` | per member: `canFix`, `blocking`, `outOfService` |
+| POST | `/api/alerts/out-of-service` `{key}` | current critical alert only: vehicle IMMOBILISED / UNDER_MAINTENANCE, driver SUSPENDED |
 
 ### Settings (every member reads; who writes: `SettingsSection`)
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/settings/access` | sections the user may change (`editable`, `reason` ROLE / SUBSCRIPTION), gated features with `availableIn` |
+| GET | `/api/settings/access` | sections and modules (`modules.FLEET`) the user may change (`editable`, `reason` ROLE / SUBSCRIPTION), gated features with `availableIn` |
 | GET/PUT | `/api/settings/operations` · `/company` · `/regional` · `/fleet` · `/collection-policy` · `/its` · `/recoveries` | forms; PUT carries the loaded `version` (409 `stale_data`) |
 | GET/PUT | `/api/settings/security` `{version, idleTimeoutMinutes}` | owner only; 5–60 min, 30 by default; applies to every member (ADR SaaS-004) |
 | GET/PUT/DELETE | `/api/settings/company/logo` | raw PNG/JPEG body, 2 MB; read through the API only |

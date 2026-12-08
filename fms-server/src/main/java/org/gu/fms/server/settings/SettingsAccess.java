@@ -16,7 +16,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The one place that decides who may change a setting: the role ({@link SettingsSection}), then the subscription
+ * The one place that decides who may change a setting or a module's data: the role ({@link SettingsSection},
+ * {@link ModuleArea}), then the subscription
  * (writable, and the plan features of the gated fields). The web asks {@link #view()} to grey out what the server
  * would refuse anyway; hiding a field is comfort, the refusal happens here.
  */
@@ -36,8 +37,11 @@ public class SettingsAccess {
     public record FeatureAccess(boolean entitled, List<String> availableIn) {
     }
 
+    /**
+     * @param modules what the member may change outside Settings (vehicles, drivers, maintenance, documents...)
+     */
     public record AccessView(String role, boolean canWrite, Map<SettingsSection, SectionAccess> sections,
-                             Map<String, FeatureAccess> features) {
+                             Map<ModuleArea, SectionAccess> modules, Map<String, FeatureAccess> features) {
     }
 
     private final SubscriptionGuard guard;
@@ -49,11 +53,16 @@ public class SettingsAccess {
     }
 
     /** Before any change: 403 {@code access_denied} for the role, 402 {@code subscription_inactive} if read-only. */
-    public void requireEdit(SettingsSection section) {
-        if (!section.editableBy(currentRole())) {
-            throw new AccessDeniedException("Role not allowed to change " + section);
+    public void requireEdit(EditArea area) {
+        if (!area.editableBy(currentRole())) {
+            throw new AccessDeniedException("Role not allowed to change " + area);
         }
         guard.requireWritable();
+    }
+
+    /** The member's role allows changing this area (the subscription is not looked at). */
+    public boolean roleCanEdit(EditArea area) {
+        return area.editableBy(currentRole());
     }
 
     /** 403 {@code feature_not_entitled} (with {@code availableIn}) if the plan does not include the feature. */
@@ -74,13 +83,18 @@ public class SettingsAccess {
             Reason reason = !section.editableBy(role) ? Reason.ROLE : !canWrite ? Reason.SUBSCRIPTION : null;
             sections.put(section, new SectionAccess(reason == null, reason));
         }
+        Map<ModuleArea, SectionAccess> modules = new LinkedHashMap<>();
+        for (ModuleArea module : ModuleArea.values()) {
+            Reason reason = !module.editableBy(role) ? Reason.ROLE : !canWrite ? Reason.SUBSCRIPTION : null;
+            modules.put(module, new SectionAccess(reason == null, reason));
+        }
         Map<String, FeatureAccess> features = new LinkedHashMap<>();
         for (String key : FmsFeatures.SETTINGS) {
             FeatureKey feature = FeatureKey.of(key);
             features.put(key, new FeatureAccess(current.hasFeature(feature),
                     entitlements.plansIncluding(feature).stream().map(PlanCode::value).toList()));
         }
-        return new AccessView(role.name(), canWrite, sections, features);
+        return new AccessView(role.name(), canWrite, sections, modules, features);
     }
 
     private static Role currentRole() {

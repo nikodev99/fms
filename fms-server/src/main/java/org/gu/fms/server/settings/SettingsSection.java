@@ -12,7 +12,7 @@ import java.util.Set;
  *
  * The desktop's owner-only rule for the start date is kept (OPERATIONS). The cashier changes no setting.
  */
-public enum SettingsSection {
+public enum SettingsSection implements EditArea {
     /** Start date and closing frequency (desktop: owner only). */
     OPERATIONS(Role.OWNER),
     /** Company identity printed on documents, logo. */
@@ -38,6 +38,7 @@ public enum SettingsSection {
         this.editors = EnumSet.of(first, others);
     }
 
+    @Override
     public boolean editableBy(Role role) {
         return role != null && editors.contains(role);
     }

@@ -27,4 +27,9 @@ public interface OrganizationRepository extends JpaRepository<OrganizationEntity
     @Transactional
     @Query(value = "select fms_seed_organisation_settings(:id)", nativeQuery = true)
     int seedSettings(@Param("id") long id);
+
+    /** Delivered values added with the fleet modules (V7 SQL function: medical certificate). Safe to call twice. */
+    @Transactional
+    @Query(value = "select fms_seed_organisation_fleet(:id)", nativeQuery = true)
+    int seedFleetDefaults(@Param("id") long id);
 }
