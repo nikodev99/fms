@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, post } from "@/lib/api.ts";
-import { invalidateFleet } from "../drivers/api";
+import { invalidateFleet } from "@/lib/fleetQueries.ts";
 import type { AppAlert } from "./types";
 import { t } from "@/i18n/t.ts";
 

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, http, post, put } from "@/lib/api.ts";
-import { invalidateFleet } from "../drivers/api";
+import { invalidateFleet } from "@/lib/fleetQueries.ts";
 import type { DocumentSubject, DocumentTypeItem } from "../settings/api";
 import type { ComplianceRow, DocumentRequest, FleetDocument } from "./types";
 

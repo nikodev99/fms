@@ -68,7 +68,7 @@ const assignmentColumns: TableColumnsType<Assignment> = [
     {
         title: t("common.status"),
         dataIndex: "state",
-        render: (s: Assignment["state"]) => <Tag color={ASSIGNMENT_STATE_COLORS[s]}>{t(`assignment.state.${s}`)}</Tag>,
+        render: (s: Assignment["state"]) => <Tag color={ASSIGNMENT_STATE_COLORS[s]}>{t(`assignment.state.${s}`.toLowerCase())}</Tag>,
     },
 ];
 

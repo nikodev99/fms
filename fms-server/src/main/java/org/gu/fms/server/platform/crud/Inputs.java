@@ -7,6 +7,8 @@ import org.gu.fms.domain.money.CurrencyUnit;
 import org.gu.fms.domain.money.Money;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 
 /**
  * Conversions of request values into domain values. JSON carries percentages as decimal numbers (15.5 = 15,5 %)
@@ -47,5 +49,17 @@ public final class Inputs {
 
     public static Percent ofBasisPoints(Integer basisPoints) {
         return basisPoints == null ? null : Percent.ofBasisPoints(basisPoints);
+    }
+
+    /** ISO date of a query parameter (yyyy-MM-dd); a malformed one is a field error, not a 500. */
+    public static LocalDate date(String field, String text) {
+        if (text == null || text.isBlank()) {
+            throw ValidationException.of(FieldError.of(field, "validation.required"));
+        }
+        try {
+            return LocalDate.parse(text.trim());
+        } catch (DateTimeParseException e) {
+            throw ValidationException.of(FieldError.of(field, "validation.date"));
+        }
     }
 }

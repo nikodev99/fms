@@ -21,10 +21,12 @@ import java.util.Locale;
 
 /**
  * What needs an update, the SaaS twin of the desktop AlertService for the modules the SaaS has: start date, documents,
- * maintenance plans (unpaid interventions, loans, daily points and closings come with their modules).
- *
+ * maintenance plans, and the treasury ({@link TreasuryAlerts}: unpaid interventions, daily points, closings). Loans
+ * come with their module.
+ * <p>
  * Critical (blocking), as on the desktop: start date not chosen; expired document of a vehicle in service (ACTIVE) or
- * of an active driver; overdue maintenance on an ACTIVE vehicle. The rest is a warning. A critical alert blocks only a
+ * of an active driver; overdue maintenance on an ACTIVE vehicle; intervention unpaid for 24 hours. The rest is a
+ * warning. A critical alert blocks only a
  * member whose role can fix it ({@link AppAlert#blocking()}).
  */
 @Service
@@ -35,9 +37,11 @@ public class AlertService {
     private final MaintenancePlanService maintenance;
     private final OperationsSettingsService operations;
     private final SettingsAccess access;
+    private final TreasuryAlerts treasury;
 
     public AlertService(ComplianceService compliance, MaintenancePlanService maintenance,
-                        OperationsSettingsService operations, SettingsAccess access) {
+                        OperationsSettingsService operations, SettingsAccess access, TreasuryAlerts treasury) {
+        this.treasury = treasury;
         this.compliance = compliance;
         this.maintenance = maintenance;
         this.operations = operations;
@@ -50,6 +54,10 @@ public class AlertService {
         startDate(alerts);
         documents(alerts);
         maintenance(alerts);
+        for (TreasuryAlerts.Raw r : treasury.collect()) {
+            alerts.add(alert(r.key(), r.severity(), r.kind(), r.route(), r.area(), r.titleKey(), r.titleArgs(),
+                    r.detailKey(), r.detailArgs(), r.vehicleId(), null, r.date()));
+        }
         alerts.sort(Comparator.comparing(AppAlert::severity)
                 .thenComparing(a -> a.date() == null ? LocalDate.MAX : a.date()));
         return List.copyOf(alerts);
@@ -129,7 +137,8 @@ public class AlertService {
                            Long vehicleId, Long driverId, LocalDate date) {
         boolean canFix = access.roleCanEdit(area);
         boolean fleet = access.roleCanEdit(ModuleArea.FLEET);
-        AppAlert.OutOfService action = !fleet ? null
+        boolean offered = kind == AppAlert.Kind.DOCUMENT || kind == AppAlert.Kind.MAINTENANCE;
+        AppAlert.OutOfService action = !fleet || !offered ? null
                 : vehicleId != null ? AppAlert.OutOfService.VEHICLE
                 : driverId != null ? AppAlert.OutOfService.DRIVER : null;
         return new AppAlert(key, severity, kind, route, titleKey, titleArgs, detailKey, detailArgs, vehicleId, driverId,

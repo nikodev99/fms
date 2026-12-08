@@ -3,6 +3,7 @@ package org.gu.fms.server.settings;
 import org.gu.fms.domain.common.FieldError;
 import org.gu.fms.domain.finance.ClosingFrequency;
 import org.gu.fms.domain.finance.OperationsSettings;
+import org.gu.fms.server.finance.TreasuryHistory;
 import org.gu.fms.server.org.OrganizationEntity;
 import org.gu.fms.server.org.OrganizationService;
 import org.gu.fms.server.settings.api.OperationsForm;
@@ -31,24 +32,33 @@ public class OperationsSettingsService extends SettingsFormService<OperationsSet
     /** Message argument, as the desktop formats it. */
     private static final DateTimeFormatter DISPLAY_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
-    public OperationsSettingsService(SettingsStore store, OrganizationService organisations, SettingsAccess access) {
+    private final TreasuryHistory treasury;
+
+    public OperationsSettingsService(SettingsStore store, OrganizationService organisations, SettingsAccess access,
+                                     TreasuryHistory treasury) {
         super(store, organisations, access);
+        this.treasury = treasury;
     }
 
     /**
-     * The start date is frozen once closings or opening entries exist (desktop {@code startLocked}). Cash closings,
-     * opening entries and loan instalments come with their modules: until then nothing freezes it.
+     * The start date is frozen once closings exist (desktop {@code startLocked}; opening entries and loan
+     * instalments settled before the start will freeze it too when their modules come).
      */
     boolean startLocked(OrganizationEntity org) {
-        return false;
+        return treasury.closingsExist(org);
     }
 
-    /**
-     * First date carried by a recorded operation (transaction, collection, daily point, closing), or null.
-     * Same remark: the ledger and the collections come with their modules.
-     */
+    /** First date carried by a recorded operation (transaction, collection, daily point, closing), or null. */
     LocalDate firstRecordDate(OrganizationEntity org) {
-        return null;
+        return treasury.firstRecordDate(org);
+    }
+
+    /** The delivered accounts (and any account without movements) open at the start date. */
+    @Override
+    protected void afterWrite(OperationsSettings value, OperationsSettings before, OrganizationEntity org) {
+        if (value.startDate() != null && !Objects.equals(value.startDate(), before.startDate())) {
+            treasury.alignOpeningDates(org, value.startDate());
+        }
     }
 
     @Override

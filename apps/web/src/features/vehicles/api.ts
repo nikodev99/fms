@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { invalidateFleet } from "@/lib/fleetQueries.ts";
 import { api, post, put } from "@/lib/api.ts";
-import type { Vehicle, VehicleCategory, VehicleRequest, VehicleStatus } from "./types.ts";
+import type { Vehicle, VehicleCategory, VehicleRequest, VehicleStatus } from "./types";
 
 export interface VehicleFilters {
     q?: string;
@@ -42,8 +43,7 @@ export function useSaveVehicle() {
                 ? post<Vehicle>("/api/vehicles", request)
                 : put<Vehicle>(`/api/vehicles/${id}`, request),
         onSuccess: async () => {
-            await client.invalidateQueries({ queryKey: keys.all });
-            await client.invalidateQueries({ queryKey: ["subscription"] });
+            await Promise.all([invalidateFleet(client), client.invalidateQueries({ queryKey: ["subscription"] })]);
         },
     });
 }

@@ -47,12 +47,15 @@ public class RegionalService {
     private final SettingsStore store;
     private final VehicleRepository vehicles;
     private final AllocationRuleRepository allocations;
+    private final RecordedAmounts recorded;
     private final AuditLog audit;
     private final Clock clock;
 
     public RegionalService(OrganizationService organisations, OrganizationRepository organisationRepository,
                            SettingsAccess access, SettingsStore store, VehicleRepository vehicles,
-                           AllocationRuleRepository allocations, AuditLog audit, Clock clock) {
+                           AllocationRuleRepository allocations, RecordedAmounts recorded, AuditLog audit,
+                           Clock clock) {
+        this.recorded = recorded;
         this.organisations = organisations;
         this.organisationRepository = organisationRepository;
         this.access = access;
@@ -69,8 +72,8 @@ public class RegionalService {
 
     /**
      * True when an amount is recorded: vehicle price or threshold, provision in an amount, default repair threshold
-     * (desktop rule, plus the default threshold). The modules that record amounts (drivers, maintenance, ledger...)
-     * add their check here when they arrive. The delivered legal amounts (contribution ceilings, ITS scale) are XAF
+     * (desktop rule, plus the default threshold), and the amounts of the modules ({@link RecordedAmounts}: drivers,
+     * assignments, interventions, treasury). The delivered legal amounts (contribution ceilings, ITS scale) are XAF
      * values of the Congo and do not count.
      */
     public boolean currencyLocked(OrganizationEntity org) {
@@ -78,6 +81,7 @@ public class RegionalService {
         return vehicles.existsByOrganisationIdAndPurchasePriceIsNotNull(id)
                 || vehicles.existsByOrganisationIdAndRepairThresholdIsNotNull(id)
                 || allocations.existsByOrganisationIdAndAmountIsNotNull(id)
+                || recorded.any(org)
                 || store.read(id, List.of(FleetPreferencesService.REPAIR_THRESHOLD))
                 .get(FleetPreferencesService.REPAIR_THRESHOLD) != null;
     }

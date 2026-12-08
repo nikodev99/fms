@@ -7,7 +7,8 @@ import java.util.List;
  * Something that needs an update (desktop AppAlert). Texts are message keys with their arguments, translated by the
  * client like field errors.
  *
- * @param route        module where it is fixed (route id of the menu: "documents", "maintenance", "settings")
+ * @param route        where it is fixed: "documents", "maintenance", "maintenance-events", "settings", "cash",
+ *                     "cash-closings"
  * @param vehicleId    vehicle concerned, for the "out of service" action; null otherwise
  * @param driverId     driver concerned, for the "suspend" action; null otherwise
  * @param date         due date concerned (expiry, maintenance due date); null if none
@@ -31,7 +32,13 @@ public record AppAlert(String key, Severity severity, Kind kind, String route, S
         /** Starting point to record (start date). */
         SETUP,
         DOCUMENT,
-        MAINTENANCE
+        MAINTENANCE,
+        /** Intervention not paid (entirely). */
+        PAYMENT,
+        /** Daily points not validated. */
+        DAILY_POINT,
+        /** Closing period ended and not closed. */
+        CLOSING
     }
 
     public enum OutOfService { VEHICLE, DRIVER }

@@ -12,7 +12,23 @@ import java.util.Set;
  */
 public enum ModuleArea implements EditArea {
     /** Vehicles, drivers and assignments, maintenance plans and interventions, documents and their files. */
-    FLEET(Role.OWNER, Role.FLEET_MANAGER);
+    FLEET(Role.OWNER, Role.FLEET_MANAGER),
+
+    /**
+     * Cash desk (decision of 08/12/2026, ADR SaaS-006): driver collections and credit notes, daily points, closings
+     * of the cash periods.
+     */
+    CASH(Role.OWNER, Role.CASHIER),
+
+    /** Direct transactions, internal transfers and payment of interventions. */
+    TREASURY(Role.OWNER, Role.CASHIER, Role.ACCOUNTANT),
+
+    /**
+     * What undoes or rewrites the treasury, owner only as on the desktop ({@code requireOwner}): accounts (creation,
+     * opening balance), reversal of a transaction or a transfer, reopening of a closing, manual adjustment of a
+     * driver account.
+     */
+    TREASURY_CONTROL(Role.OWNER);
 
     private final Set<Role> editors;
 

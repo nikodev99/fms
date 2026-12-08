@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, post, put } from "@/lib/api.ts";
-import { invalidateFleet } from "../drivers/api";
+import { invalidateFleet } from "@/lib/fleetQueries.ts";
 import type {
     MaintenanceEvent, MaintenanceEventRequest, MaintenancePlan, MaintenancePlanRequest, RepairRow,
 } from "./types";

@@ -2,15 +2,19 @@ package org.gu.fms.server.main;
 
 import org.gu.fms.domain.common.FieldError;
 import org.gu.fms.domain.common.ValidationException;
+import org.gu.fms.domain.finance.TransactionSource;
 import org.gu.fms.domain.maintenance.MaintenanceEvent;
+import org.gu.fms.domain.maintenance.MaintenanceEvent.*;
 import org.gu.fms.domain.maintenance.MaintenanceEventRules;
 import org.gu.fms.domain.money.CurrencyUnit;
+import org.gu.fms.server.finance.FinancialTransactionRepository;
 import org.gu.fms.server.main.api.CancelRequest;
 import org.gu.fms.server.main.api.MaintenanceEventRequest;
 import org.gu.fms.server.main.api.MaintenanceEventView;
 import org.gu.fms.server.org.OrganizationEntity;
 import org.gu.fms.server.org.OrganizationService;
 import org.gu.fms.server.platform.audit.AuditLog;
+import org.gu.fms.server.platform.crud.DisplayFormats;
 import org.gu.fms.server.platform.crud.Inputs;
 import org.gu.fms.server.platform.error.NotFoundException;
 import org.gu.fms.server.platform.error.StaleDataException;
@@ -24,18 +28,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
+import java.util.*;
 import java.util.stream.Collectors;
 
 /**
  * Interventions (service and repair), the SaaS twin of the desktop MaintenanceEventService. In the same transaction:
  * the nature is copied from the type; the vehicle's mileage is raised when the one read is higher (never lowered),
  * with its own audit trace. Plans are not touched: their due date is recomputed from the interventions. Never
- * deleted: cancelled with a reason, then frozen. The payment is not recorded yet (Treasury module).
+ * deleted: cancelled with a reason, then frozen. Payments are outflows of the ledger linked to the intervention
+ * ({@link MaintenancePaymentService}): a paid intervention is not cancelled and its cost never goes below what was
+ * paid.
  */
 @Service
 @Transactional(readOnly = true)
@@ -49,13 +51,15 @@ public class MaintenanceEventService {
     private final VehicleService vehicleService;
     private final OrganizationService organisations;
     private final SettingsAccess access;
+    private final FinancialTransactionRepository transactions;
     private final AuditLog audit;
     private final Clock clock;
 
     public MaintenanceEventService(MaintenanceEventRepository events, MaintenanceTypeRepository types,
                                    VehicleRepository vehicles, VehicleService vehicleService,
-                                   OrganizationService organisations, SettingsAccess access, AuditLog audit,
-                                   Clock clock) {
+                                   OrganizationService organisations, SettingsAccess access,
+                                   FinancialTransactionRepository transactions, AuditLog audit, Clock clock) {
+        this.transactions = transactions;
         this.events = events;
         this.types = types;
         this.vehicles = vehicles;
@@ -75,12 +79,19 @@ public class MaintenanceEventService {
         return rows.stream().map(e -> view(e, names, org)).toList();
     }
 
+    public MaintenanceEventView get(long id) {
+        OrganizationEntity org = organisations.current();
+        MaintenanceEventEntity entity = events.findByIdAndOrganisationId(id, org.getId())
+                .orElseThrow(() -> new NotFoundException(AUDIT_TYPE, id));
+        return view(entity, names(org.getId()), org);
+    }
+
     @Transactional
     public MaintenanceEventView create(MaintenanceEventRequest request) {
         access.requireEdit(ModuleArea.FLEET);
         OrganizationEntity org = organisations.current();
         MaintenanceEvent event = MaintenanceEventRules.normalize(toDomain(request, null, 0,
-                MaintenanceEvent.MaintenanceEventStatus.RECORDED, null, org.currencyUnit()));
+                MaintenanceEventStatus.RECORDED, null, org.currencyUnit()));
         List<FieldError> errors = new ArrayList<>(MaintenanceEventRules.validate(event, organisations.today(org)));
         Optional<MaintenanceTypeEntity> type = check(org, event, null, errors);
         ValidationException.throwIfAny(errors);
@@ -107,6 +118,11 @@ public class MaintenanceEventService {
                 before.status(), before.cancelReason(), org.currencyUnit()));
         List<FieldError> errors = new ArrayList<>(MaintenanceEventRules.validate(event, organisations.today(org)));
         errors.addAll(MaintenanceEventRules.validateChange(before, event));
+        long paid = paid(org, id);
+        if (paid > 0 && event.cost() != null && event.cost().minor() < paid) {
+            errors.add(FieldError.of("cost", "maintenance.event.costBelowPaid",
+                    DisplayFormats.money(paid, org.currencyUnit())));
+        }
         Optional<MaintenanceTypeEntity> type = check(org, event, before, errors);
         ValidationException.throwIfAny(errors);
         // Nature copied from the type when the type changes, kept otherwise (renaming a type changes nothing past).
@@ -131,9 +147,12 @@ public class MaintenanceEventService {
         MaintenanceEventView beforeView = view(entity, names(org.getId()), org);
         MaintenanceEvent cancelled = MaintenanceEventRules.normalize(new MaintenanceEvent(before.id(),
                 before.version(), before.vehicleId(), before.typeId(), before.kind(), before.date(), before.mileage(),
-                before.description(), before.supplier(), before.cost(), MaintenanceEvent.MaintenanceEventStatus.CANCELLED,
+                before.description(), before.supplier(), before.cost(), MaintenanceEventStatus.CANCELLED,
                 request.reason(), before.notes()));
         List<FieldError> errors = new ArrayList<>(MaintenanceEventRules.validateChange(before, cancelled));
+        if (paid(org, id) > 0) {
+            errors.add(FieldError.of(null, "maintenance.event.cancelPaid"));
+        }
         errors.addAll(MaintenanceEventRules.validate(cancelled, organisations.today(org)).stream()
                 .filter(e -> "cancelReason".equals(e.field())).toList());
         ValidationException.throwIfAny(errors);
@@ -182,22 +201,30 @@ public class MaintenanceEventService {
         return entity;
     }
 
-    static MaintenanceEvent toDomain(MaintenanceEventRequest r, Long id, long version, MaintenanceEvent.MaintenanceEventStatus status,
+    static MaintenanceEvent toDomain(MaintenanceEventRequest r, Long id, long version, MaintenanceEventStatus status,
                                      String cancelReason, CurrencyUnit currency) {
         return new MaintenanceEvent(id, version, r.vehicleId(), r.typeId(), null, r.date(), r.mileage(),
                 r.description(), r.supplier(), Inputs.money(r.cost(), currency), status, cancelReason, r.notes());
     }
 
-    private record Names(Map<Long, String> vehicles, Map<Long, String> types) {
+    private long paid(OrganizationEntity org, long eventId) {
+        return transactions.paidFor(org.getId(), TransactionSource.MAINTENANCE.name(), eventId);
+    }
+
+    private record Names(Map<Long, String> vehicles, Map<Long, String> types, Map<Long, Long> paid) {
     }
 
     private Names names(long organisationId) {
+        Map<Long, Long> paid = new HashMap<>();
+        for (Object[] row : transactions.paidBySource(organisationId, TransactionSource.MAINTENANCE.name())) {
+            paid.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+        }
         return new Names(
                 vehicles.findByOrganisationIdOrderByRegistrationAsc(organisationId).stream()
-                        .collect(Collectors.toMap(VehicleEntity::getId, VehicleEntity::getRegistration, (a, b) -> a)),
+                        .collect(Collectors.toMap(VehicleEntity::getId, VehicleEntity::getRegistration, (a, _) -> a)),
                 types.findByOrganisationIdOrderByKindAscNameAsc(organisationId).stream()
                         .collect(Collectors.toMap(MaintenanceTypeEntity::getId, MaintenanceTypeEntity::getName,
-                                (a, b) -> a)));
+                                (a, _) -> a)), paid);
     }
 
     private static MaintenanceEventView view(MaintenanceEventEntity entity, Names names, OrganizationEntity org) {
@@ -205,6 +232,8 @@ public class MaintenanceEventService {
         return new MaintenanceEventView(entity.getId(), entity.getVersion(), e.vehicleId(),
                 names.vehicles().getOrDefault(e.vehicleId(), "?"), e.typeId(), names.types().getOrDefault(e.typeId(), "?"),
                 e.kind(), e.date(), e.mileage(), e.description(), e.supplier(), e.cost().minor(), e.status(),
-                e.cancelReason(), e.notes(), org.getCurrency(), entity.getCreatedAt());
+                e.cancelReason(), e.notes(), org.getCurrency(), entity.getCreatedAt(),
+                names.paid().getOrDefault(entity.getId(), 0L),
+                e.counts() ? Math.max(0, e.cost().minor() - names.paid().getOrDefault(entity.getId(), 0L)) : 0);
     }
 }

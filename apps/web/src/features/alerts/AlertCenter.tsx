@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Badge, Button, Drawer, Empty, Modal, Space, Switch, Tooltip, Typography } from "antd";
+import { Alert, Badge, Button, Drawer, Empty, Modal, Space, Tooltip, Typography } from "antd";
 import { BellOutlined, WarningFilled } from "@ant-design/icons";
-import { useRouter, useRouterState } from "@tanstack/react-router";
+import {useNavigate, useRouter, useRouterState} from "@tanstack/react-router";
 import { alertDetail, alertTitle, useAlerts } from "./api.ts";
 import { AlertItem } from "./AlertItem";
 import { fixLocation, fixPaths, onFixPath, type AppAlert } from "./types";
 import * as browser from "./notifications.ts";
 import { useSession } from "@/lib/session.ts";
 import { t } from "@/i18n/t.ts";
+import {NotificationStatus} from "@/features/alerts/NotificationSettings.tsx";
 
-/** Header bell: count of alerts, the list, and the browser notifications switch. */
+/** Header bell: count of alerts, the list, and where browser notifications stand (switch in Settings). */
 export function AlertBell() {
     const { data } = useAlerts();
+    const navigate = useNavigate();
     const [open, setOpen] = useState(false);
     const alerts = data ?? [];
     const critical = alerts.filter((a) => a.severity === "CRITICAL").length;
@@ -23,7 +25,10 @@ export function AlertBell() {
                 </Badge>
             </Tooltip>
             <Drawer title={t("alert.center")} open={open} onClose={() => setOpen(false)} size={460}>
-                <NotificationSwitch />
+                <NotificationStatus onOpenSettings={() => {
+                    setOpen(false);
+                    void navigate({ to: "/settings", search: { tab: "notifications" } });
+                }} />
                 {alerts.length === 0 ? (
                     <Empty description={t("alert.none")} />
                 ) : (
@@ -33,40 +38,6 @@ export function AlertBell() {
                 )}
             </Drawer>
         </>
-    );
-}
-
-/** Opt-in, per browser: the permission is asked on the user's click, as browsers require. */
-function NotificationSwitch() {
-    const [state, setState] = useState(browser.support());
-    const [on, setOn] = useState(browser.enabled());
-    if (state === "unsupported") {
-        return null;
-    }
-    const toggle = async (checked: boolean) => {
-        if (checked && Notification.permission !== "granted") {
-            const answer = await Notification.requestPermission();
-            setState(answer);
-            if (answer !== "granted") {
-                return;
-            }
-        }
-        browser.setEnabled(checked);
-        setOn(checked);
-    };
-    return (
-        <div className="fms-alert-notify">
-            <Space align="start">
-                <Switch size="small" checked={on && state === "granted"} onChange={(c) => void toggle(c)} disabled={state === "denied"}
-                        id="browser-notifications" />
-                <div>
-                    <label htmlFor="browser-notifications"><Typography.Text strong>{t("alert.notify.title")}</Typography.Text></label>
-                    <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
-                        {state === "denied" ? t("alert.notify.denied") : t("alert.notify.help")}
-                    </Typography.Paragraph>
-                </div>
-            </Space>
-        </div>
     );
 }
 

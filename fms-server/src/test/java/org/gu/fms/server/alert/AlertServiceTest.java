@@ -135,11 +135,34 @@ class AlertServiceTest {
         assertEquals(AppAlert.Severity.WARNING, alerts.get(1).severity());
     }
 
+    @Test
+    void unpaidInterventionBlocksTheCashDeskButOffersNoOutOfService() {
+        TreasuryAlerts.Raw unpaid = new TreasuryAlerts.Raw("unpaid:4", AppAlert.Severity.CRITICAL,
+                AppAlert.Kind.PAYMENT, "maintenance-events", ModuleArea.TREASURY, "alert.unpaid.late",
+                List.of("BZ 300 A", "01/12/2026"), "alert.unpaid.detail", List.of("5 000 FCFA", "5 000 FCFA"), 7L,
+                TODAY.minusDays(7));
+        AppAlert cashier = only(service(true, List.of(), List.of(), false, false, true, List.of(unpaid)).collect());
+        assertTrue(cashier.canFix());
+        assertTrue(cashier.blocking());
+        assertNull(cashier.outOfService());
+        AppAlert fleetManager = only(service(true, List.of(), List.of(), false, true, false, List.of(unpaid)).collect());
+        assertFalse(fleetManager.blocking());
+        assertNull(fleetManager.outOfService());
+    }
+
+    @Test
+    void unpaidBecomesCriticalAfter24Hours() {
+        Instant recorded = Instant.parse("2026-12-07T08:00:00Z");
+        assertFalse(TreasuryAlerts.unpaidTooLong(recorded, Instant.parse("2026-12-08T07:59:59Z")));
+        assertTrue(TreasuryAlerts.unpaidTooLong(recorded, Instant.parse("2026-12-08T08:00:00Z")));
+        assertFalse(TreasuryAlerts.unpaidTooLong(null, Instant.parse("2026-12-08T08:00:00Z")));
+    }
+
     // ------------------------------------------------------------------ fixtures
 
     private static AppAlert only(List<AppAlert> alerts) {
         assertEquals(1, alerts.size());
-        return alerts.get(0);
+        return alerts.getFirst();
     }
 
     /**
@@ -149,6 +172,12 @@ class AlertServiceTest {
     private static AlertService service(boolean started, List<ComplianceRowView> rows,
                                         List<MaintenancePlanService.ScheduledPlan> plans, boolean ownerRole,
                                         boolean fleetRole) {
+        return service(started, rows, plans, ownerRole, fleetRole, false, List.of());
+    }
+
+    private static AlertService service(boolean started, List<ComplianceRowView> rows,
+                                        List<MaintenancePlanService.ScheduledPlan> plans, boolean ownerRole,
+                                        boolean fleetRole, boolean treasuryRole, List<TreasuryAlerts.Raw> treasuryAlerts) {
         ComplianceService compliance = new ComplianceService(null, null, null, null, null, null, null) {
             @Override
             public List<ComplianceRowView> rows() {
@@ -162,7 +191,7 @@ class AlertServiceTest {
                 return plans;
             }
         };
-        OperationsSettingsService operations = new OperationsSettingsService(null, null, null) {
+        OperationsSettingsService operations = new OperationsSettingsService(null, null, null, null) {
             @Override
             public OperationsSettings current() {
                 return new OperationsSettings(started ? TODAY.minusMonths(1) : null, ClosingFrequency.DAY);
@@ -171,10 +200,17 @@ class AlertServiceTest {
         SettingsAccess access = new SettingsAccess(null, null) {
             @Override
             public boolean roleCanEdit(EditArea area) {
-                return area == SettingsSection.OPERATIONS ? ownerRole : area == ModuleArea.FLEET && fleetRole;
+                return area == SettingsSection.OPERATIONS ? ownerRole
+                        : area == ModuleArea.TREASURY ? treasuryRole : area == ModuleArea.FLEET && fleetRole;
             }
         };
-        return new AlertService(compliance, maintenance, operations, access);
+        TreasuryAlerts treasury = new TreasuryAlerts(null, null, null, null, null, null, null, null) {
+            @Override
+            public List<Raw> collect() {
+                return treasuryAlerts;
+            }
+        };
+        return new AlertService(compliance, maintenance, operations, access, treasury);
     }
 
     private static ComplianceRowView row(DocumentSubject subject, boolean inService, DocumentStatus status,

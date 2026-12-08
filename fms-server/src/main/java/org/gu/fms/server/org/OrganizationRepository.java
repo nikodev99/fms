@@ -32,4 +32,9 @@ public interface OrganizationRepository extends JpaRepository<OrganizationEntity
     @Transactional
     @Query(value = "select fms_seed_organisation_fleet(:id)", nativeQuery = true)
     int seedFleetDefaults(@Param("id") long id);
+
+    /** Delivered accounts (V8 SQL function: cash, MTN Mobile Money, Airtel Money). Safe to call twice. */
+    @Transactional
+    @Query(value = "select fms_seed_organisation_treasury(:id)", nativeQuery = true)
+    int seedTreasury(@Param("id") long id);
 }

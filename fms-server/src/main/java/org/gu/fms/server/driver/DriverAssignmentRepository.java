@@ -9,8 +9,9 @@ import java.util.List;
 
 /** Every query is scoped by organisation. */
 public interface DriverAssignmentRepository extends TenantRepository<DriverAssignmentEntity> {
-
     List<DriverAssignmentEntity> findByOrganisationIdOrderByStartDateDesc(Long organisationId);
+
+    boolean existsByOrganisationIdAndExpectedDailyIsNotNull(Long organisationId);
 
     List<DriverAssignmentEntity> findByOrganisationIdAndDriverIdOrderByStartDateDesc(Long organisationId, Long driverId);
 

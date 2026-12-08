@@ -9,5 +9,7 @@ public interface MaintenanceEventRepository extends TenantRepository<Maintenance
 
     List<MaintenanceEventEntity> findByOrganisationIdOrderByDateDescIdDesc(Long organisationId);
 
+    boolean existsByOrganisationId(Long organisationId);
+
     List<MaintenanceEventEntity> findByOrganisationIdAndVehicleIdOrderByDateDescIdDesc(Long organisationId, Long vehicleId);
 }

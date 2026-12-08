@@ -9,6 +9,7 @@ import { api, ApiError, post, put } from "@/lib/api.ts";
 import { applyServerErrors } from "@/lib/forms.ts";
 import { errorMessage } from "@/lib/errors.ts";
 import { t } from "@/i18n/t.ts";
+import {invalidateFleet} from "@/lib/fleetQueries.ts";
 
 interface Item {
     id: number;
@@ -77,6 +78,8 @@ export function ReferenceList<T extends Item, V extends FieldValues>(p: Referenc
 
     const refresh = async () => {
         await client.invalidateQueries({ queryKey: settingsKeys.list(p.endpoint) });
+        // mandatory document types, maintenance types…: alerts and fleet screens read them
+        await invalidateFleet(client);
         p.onChanged?.();
     };
 

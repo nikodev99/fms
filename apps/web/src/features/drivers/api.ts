@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, post, put } from "@/lib/api.ts";
+import { invalidateFleet } from "@/lib/fleetQueries.ts";
 import type { Assignment, AssignmentRequest, Driver, DriverRequest, DriverStatus } from "./types";
 
 export interface DriverFilters {
@@ -14,17 +15,6 @@ export const driverKeys = {
 };
 
 /** Everything a change of a driver, an assignment, a vehicle or a document can affect on screen. */
-export async function invalidateFleet(client: ReturnType<typeof useQueryClient>) {
-    await Promise.all([
-        client.invalidateQueries({ queryKey: ["drivers"] }),
-        client.invalidateQueries({ queryKey: ["assignments"] }),
-        client.invalidateQueries({ queryKey: ["vehicles"] }),
-        client.invalidateQueries({ queryKey: ["documents"] }),
-        client.invalidateQueries({ queryKey: ["maintenance"] }),
-        client.invalidateQueries({ queryKey: ["alerts"] }),
-    ]);
-}
-
 export function useDrivers(filters: DriverFilters = {}) {
     const params = new URLSearchParams();
     if (filters.q) params.set("q", filters.q);

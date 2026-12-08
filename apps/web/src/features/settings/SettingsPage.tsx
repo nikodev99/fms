@@ -17,10 +17,11 @@ import { useSession } from "@/lib/session.ts";
 import { t } from "@/i18n/t.ts";
 import type { ReactNode } from "react";
 import {
-    AppstoreOutlined, BankOutlined, CalculatorOutlined, CalendarOutlined, CarOutlined,
+    AppstoreOutlined, BankOutlined, BellOutlined, CalculatorOutlined, CalendarOutlined, CarOutlined,
     CreditCardOutlined, FileTextOutlined, FundOutlined, GlobalOutlined,
     PercentageOutlined, SafetyCertificateOutlined, SwapOutlined, ToolOutlined, WarningOutlined
 } from "@ant-design/icons";
+import {NotificationSettings} from "@/features/alerts/NotificationSettings.tsx";
 
 /** Sections of Settings, same groups and order as the desktop SettingsScreen, plus the online account. */
 export const SETTINGS_TABS = [
@@ -28,7 +29,7 @@ export const SETTINGS_TABS = [
     "vehicle-categories", "document-types", "maintenance-types", "fleet-defaults",
     "collection-policy", "transaction-categories",
     "contributions", "its", "recoveries", "provisions",
-    "security", "subscription",
+    "security", "notifications", "subscription",
 ] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
@@ -73,6 +74,7 @@ const GROUPS: Group[] = [
         ] },
     { labelKey: "settings.group.account", entries: [
             { key: "security", labelKey: "settings.tab.security", icon: <SafetyCertificateOutlined />, render: () => <SecurityTab /> },
+            { key: "notifications", labelKey: "settings.tab.notifications", icon: <BellOutlined />, render: () => <NotificationSettings /> },
             { key: "subscription", labelKey: "settings.tab.subscription", icon: <CreditCardOutlined />, render: () => <SubscriptionEntry /> },
         ] },
 ];
@@ -82,7 +84,7 @@ const FIRST: Entry = GROUPS[0]!.entries[0]!;
 
 /**
  * Settings: the desktop's sections (General, Fleet, Collections and finances, Payroll and provisions) and the online
- * account (Security, Subscription). Everyone reads every section; the forms are disabled where the role or the
+ * account (Security, Notifications of this browser, Subscription). Everyone reads every section; the forms are disabled where the role or the
  * subscription does not allow changes, and plan-locked fields show the plan that unlocks them.
  */
 export function SettingsPage() {

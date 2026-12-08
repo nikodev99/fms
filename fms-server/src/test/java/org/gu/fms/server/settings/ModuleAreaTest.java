@@ -25,4 +25,22 @@ class ModuleAreaTest {
         assertFalse(ModuleArea.FLEET.editableBy(Role.ACCOUNTANT));
         assertFalse(ModuleArea.FLEET.editableBy(null));
     }
+
+    @Test
+    void cashDeskIsTheCashierAndTheOwner() {
+        assertEquals(EnumSet.of(Role.OWNER, Role.CASHIER), ModuleArea.CASH.editors());
+        assertFalse(ModuleArea.CASH.editableBy(Role.ACCOUNTANT));
+        assertFalse(ModuleArea.CASH.editableBy(Role.FLEET_MANAGER));
+    }
+
+    @Test
+    void transactionsAndTransfersAlsoForTheAccountant() {
+        assertEquals(EnumSet.of(Role.OWNER, Role.CASHIER, Role.ACCOUNTANT), ModuleArea.TREASURY.editors());
+        assertFalse(ModuleArea.TREASURY.editableBy(Role.FLEET_MANAGER));
+    }
+
+    @Test
+    void reversalsReopeningAndAccountsAreTheOwners() {
+        assertEquals(EnumSet.of(Role.OWNER), ModuleArea.TREASURY_CONTROL.editors());
+    }
 }

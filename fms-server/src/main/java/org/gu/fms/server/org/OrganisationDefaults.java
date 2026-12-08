@@ -27,5 +27,6 @@ public class OrganisationDefaults {
         categories.seedDefaultsIfEmpty(organisationId);
         organisations.seedSettings(organisationId);
         organisations.seedFleetDefaults(organisationId);
+        organisations.seedTreasury(organisationId);
     }
 }

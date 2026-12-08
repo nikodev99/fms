@@ -1,6 +1,8 @@
 package org.gu.fms.server.main.api;
 
+import org.gu.fms.server.finance.api.TransactionView;
 import org.gu.fms.server.main.MaintenanceEventService;
+import org.gu.fms.server.main.MaintenancePaymentService;
 import org.gu.fms.server.main.MaintenancePlanService;
 import org.gu.fms.server.main.RepairService;
 import org.springframework.http.ResponseEntity;
@@ -27,8 +29,11 @@ public class MaintenanceController {
     private final MaintenancePlanService plans;
     private final MaintenanceEventService events;
     private final RepairService repairs;
+    private final MaintenancePaymentService payments;
 
-    public MaintenanceController(MaintenancePlanService plans, MaintenanceEventService events, RepairService repairs) {
+    public MaintenanceController(MaintenancePlanService plans, MaintenanceEventService events, RepairService repairs,
+                                 MaintenancePaymentService payments) {
+        this.payments = payments;
         this.plans = plans;
         this.events = events;
         this.repairs = repairs;
@@ -64,6 +69,23 @@ public class MaintenanceController {
     @PutMapping("/events/{id}")
     public MaintenanceEventView updateEvent(@PathVariable long id, @RequestBody MaintenanceEventRequest request) {
         return events.update(id, request);
+    }
+
+    @GetMapping("/events/{id}")
+    public MaintenanceEventView event(@PathVariable long id) {
+        return events.get(id);
+    }
+
+    /** Payments of an intervention and their reversals. */
+    @GetMapping("/events/{id}/payments")
+    public List<TransactionView> payments(@PathVariable long id) {
+        return payments.payments(id);
+    }
+
+    /** Pays (part of) an intervention: outflow of the ledger linked to it (cash desk, accountant, owner). */
+    @PostMapping("/events/{id}/payments")
+    public ResponseEntity<TransactionView> pay(@PathVariable long id, @RequestBody PaymentRequest request) {
+        return ResponseEntity.status(201).body(payments.pay(id, request));
     }
 
     @PostMapping("/events/{id}/cancel")

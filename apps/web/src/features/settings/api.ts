@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { invalidateFleet } from "@/lib/fleetQueries.ts";
 import { api, put } from "@/lib/api.ts";
 
 /** Mirrors server SettingsSection: who may change what (fixed rights of the four roles). */
@@ -144,7 +145,11 @@ export function useSaveSettingsForm<F>(name: FormName) {
     const client = useQueryClient();
     return useMutation({
         mutationFn: (body: unknown) => put<F>(`/api/settings/${name}`, body),
-        onSuccess: (saved) => client.setQueryData(settingsKeys.form(name), saved),
+        onSuccess: async (saved) => {
+            client.setQueryData(settingsKeys.form(name), saved);
+            // start date, alert delays, repair threshold: the alerts and statuses depend on them
+            await invalidateFleet(client);
+        },
     });
 }
 
