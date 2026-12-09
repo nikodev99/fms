@@ -28,7 +28,19 @@ public enum ModuleArea implements EditArea {
      * opening balance), reversal of a transaction or a transfer, reopening of a closing, manual adjustment of a
      * driver account.
      */
-    TREASURY_CONTROL(Role.OWNER);
+    TREASURY_CONTROL(Role.OWNER),
+    /**
+     * Payroll (decision of 08/12/2026, ADR SaaS-007): preparing, recomputing and adjusting draft payslips. Salaries
+     * are personal data: unlike the other areas, only these roles READ the payslips too.
+     */
+    PAYROLL(Role.OWNER, Role.ACCOUNTANT),
+    /** What fixes or pays a payslip, owner only as on the desktop: validation, payment, cancellation, reversal. */
+    PAYROLL_CONTROL(Role.OWNER),
+    /**
+     * Loans: recording a loan and its schedule, correcting it before the first payment. Paying an instalment is
+     * {@link #TREASURY}; cancelling a loan, reversing a payment and the opening entries are {@link #TREASURY_CONTROL}.
+     */
+    LOANS(Role.OWNER, Role.ACCOUNTANT);
 
     private final Set<Role> editors;
 

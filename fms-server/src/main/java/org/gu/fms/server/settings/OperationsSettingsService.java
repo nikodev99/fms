@@ -34,21 +34,20 @@ public class OperationsSettingsService extends SettingsFormService<OperationsSet
 
     private final TreasuryHistory treasury;
 
-    public OperationsSettingsService(SettingsStore store, OrganizationService organisations, SettingsAccess access,
-                                     TreasuryHistory treasury) {
+    public OperationsSettingsService(SettingsStore store, OrganizationService organisations, SettingsAccess access, TreasuryHistory treasury) {
         super(store, organisations, access);
         this.treasury = treasury;
     }
 
     /**
-     * The start date is frozen once closings exist (desktop {@code startLocked}; opening entries and loan
-     * instalments settled before the start will freeze it too when their modules come).
+     * The start date is frozen once a closing, a loan instalment settled before the start or a payslip exists
+     * (desktop {@code startLocked}).
      */
     boolean startLocked(OrganizationEntity org) {
-        return treasury.closingsExist(org);
+        return treasury.startLocked(org);
     }
 
-    /** First date carried by a recorded operation (transaction, collection, daily point, closing), or null. */
+    /** First date carried by a recorded operation (transaction, collection, daily point, closing, payslip), or null. */
     LocalDate firstRecordDate(OrganizationEntity org) {
         return treasury.firstRecordDate(org);
     }

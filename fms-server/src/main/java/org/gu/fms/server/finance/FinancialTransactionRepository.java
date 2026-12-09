@@ -23,6 +23,9 @@ public interface FinancialTransactionRepository extends TenantRepository<Financi
     List<FinancialTransactionEntity> findByOrganisationIdAndSourceAndSourceIdOrderByIdAsc(
             Long organisationId, TransactionSource source, Long sourceId);
 
+    List<FinancialTransactionEntity> findByOrganisationIdAndSourceOrderByDateDescIdDesc(Long organisationId,
+                                                                                        TransactionSource source);
+
     boolean existsByOrganisationIdAndAccountId(Long organisationId, Long accountId);
 
     boolean existsByOrganisationId(Long organisationId);

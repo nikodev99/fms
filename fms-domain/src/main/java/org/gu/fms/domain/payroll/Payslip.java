@@ -11,7 +11,7 @@ import java.util.List;
 
 /**
  * Bulletin de paie mensuel d'un chauffeur (instructions §4.7).
- *
+ * <p>
  * Le calcul et le paiement sont des enregistrements distincts : le bulletin porte le calcul ; le paiement est une
  * sortie de trésorerie liée ({@code transactionId}), enregistrée quand l'argent a réellement été versé (paiement
  * manuel hors application : espèces, virement, application Mobile Money).

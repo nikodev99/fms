@@ -2,16 +2,23 @@ package org.gu.fms.server.alert;
 
 import org.gu.fms.domain.finance.OperationsSettings;
 import org.gu.fms.domain.finance.TransactionSource;
+import org.gu.fms.domain.loan.InstalmentStatus;
+import org.gu.fms.domain.loan.LoanStatus;
 import org.gu.fms.domain.maintenance.MaintenanceEvent.*;
 import org.gu.fms.server.collection.DailyPointService;
 import org.gu.fms.server.finance.ClosingService;
 import org.gu.fms.server.finance.FinancialTransactionRepository;
+import org.gu.fms.server.loan.LoanEntity;
+import org.gu.fms.server.loan.LoanInstalmentEntity;
+import org.gu.fms.server.loan.LoanInstalmentRepository;
+import org.gu.fms.server.loan.LoanRepository;
 import org.gu.fms.server.main.MaintenanceEventEntity;
 import org.gu.fms.server.main.MaintenanceEventRepository;
 import org.gu.fms.server.org.OrganizationEntity;
 import org.gu.fms.server.org.OrganizationService;
 import org.gu.fms.server.platform.crud.DisplayFormats;
 import org.gu.fms.server.settings.EditArea;
+import org.gu.fms.server.settings.FleetPreferencesService;
 import org.gu.fms.server.settings.ModuleArea;
 import org.gu.fms.server.settings.OperationsSettingsService;
 import org.gu.fms.server.vehicle.VehicleEntity;
@@ -35,7 +42,9 @@ import java.util.stream.Collectors;
  * <ul>
  *   <li>every intervention is paid: a warning as soon as it is recorded, critical (blocking) 24 hours later;</li>
  *   <li>daily points not validated over the last 7 days (before today): warning;</li>
- *   <li>closing periods ended and not closed, per account: warning.</li>
+ *   <li>closing periods ended and not closed, per account: warning;</li>
+ *   <li>loan instalments (ADR SaaS-007, desktop ADR-004 §7): past due and unpaid, critical (blocking); due within
+ *       the delay of Settings › Fleet, warning.</li>
  * </ul>
  */
 @Component
@@ -58,11 +67,16 @@ public class TreasuryAlerts {
     private final ClosingService closings;
     private final OperationsSettingsService operations;
     private final OrganizationService organisations;
+    private final LoanRepository loans;
+    private final LoanInstalmentRepository instalments;
+    private final FleetPreferencesService preferences;
     private final Clock clock;
 
     public TreasuryAlerts(MaintenanceEventRepository events, FinancialTransactionRepository transactions,
                           VehicleRepository vehicles, DailyPointService points, ClosingService closings,
-                          OperationsSettingsService operations, OrganizationService organisations, Clock clock) {
+                          OperationsSettingsService operations, OrganizationService organisations,
+                          LoanRepository loans, LoanInstalmentRepository instalments,
+                          FleetPreferencesService preferences, Clock clock) {
         this.events = events;
         this.transactions = transactions;
         this.vehicles = vehicles;
@@ -70,6 +84,9 @@ public class TreasuryAlerts {
         this.closings = closings;
         this.operations = operations;
         this.organisations = organisations;
+        this.loans = loans;
+        this.instalments = instalments;
+        this.preferences = preferences;
         this.clock = clock;
     }
 
@@ -79,7 +96,47 @@ public class TreasuryAlerts {
         unpaid(org, alerts);
         dailyPoints(org, alerts);
         closings(org, alerts);
+        instalments(org, alerts);
         return alerts;
+    }
+
+    private void instalments(OrganizationEntity org, List<Raw> alerts) {
+        Map<Long, LoanEntity> active = new HashMap<>();
+        for (LoanEntity l : loans.findByOrganisationIdOrderByIdDesc(org.getId())) {
+            if (l.getStatus() == LoanStatus.ACTIVE) {
+                active.put(l.getId(), l);
+            }
+        }
+        if (active.isEmpty()) {
+            return;
+        }
+        LocalDate today = organisations.today(org);
+        long delay = preferences.current().loanAlertDays();
+        for (LoanInstalmentEntity i : instalments.findByOrganisationIdOrderByLoanIdAscSeqAsc(org.getId())) {
+            LoanEntity loan = active.get(i.getLoanId());
+            if (loan == null || i.getStatus() != InstalmentStatus.DUE) {
+                continue;
+            }
+            AppAlert.Severity severity = instalmentSeverity(i.getDueDate(), today, delay);
+            if (severity == null) {
+                continue;
+            }
+            String lender = loan.getReference() == null ? loan.getLender()
+                    : loan.getLender() + " · " + loan.getReference();
+            boolean late = severity == AppAlert.Severity.CRITICAL;
+            alerts.add(new Raw("instalment:" + i.getId(), severity, AppAlert.Kind.PAYMENT, "loans", ModuleArea.TREASURY,
+                    late ? "alert.instalment.late" : "alert.instalment.soon", List.of(i.getSeq(), lender),
+                    "alert.instalment.detail", List.of(DisplayFormats.money(i.getTotal(), org.currencyUnit()),
+                    DisplayFormats.date(i.getDueDate())), null, i.getDueDate()));
+        }
+    }
+
+    /** Past due: critical; due today or within {@code delay} days: warning; later: none. */
+    static AppAlert.Severity instalmentSeverity(LocalDate due, LocalDate today, long delay) {
+        if (due.isBefore(today)) {
+            return AppAlert.Severity.CRITICAL;
+        }
+        return due.isAfter(today.plusDays(delay)) ? null : AppAlert.Severity.WARNING;
     }
 
     private void unpaid(OrganizationEntity org, List<Raw> alerts) {

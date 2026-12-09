@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 /**
  * Amounts recorded by the modules, stored in minor units of the organisation currency: once one exists, the currency
  * (and its number of decimals) cannot change any more. Drivers (salary, daily target, deposit), assignments (expected
- * daily collection), interventions (cost), treasury (opening balances, ledger).
+ * daily collection), interventions (cost), treasury (opening balances, ledger), payslips and loans.
  */
 @Component
 public class RecordedAmounts {

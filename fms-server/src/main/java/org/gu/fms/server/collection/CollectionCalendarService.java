@@ -69,6 +69,14 @@ public class CollectionCalendarService {
             throw ValidationException.of(FieldError.of("to", "calendar.period.range", MAX_DAYS));
         }
         OrganizationEntity org = organisations.current();
+        CollectionPolicy policy = policies.current();
+        CollectionCalendar.Month month = month(org, from, to);
+        return new CalendarView(from, to, month.rows(), month.summary(), policy.objective().basisPoints(),
+                policy.redThreshold().basisPoints(), org.getCurrency());
+    }
+
+    /** Rows and indicators of any period (the dashboard asks for twelve months or the whole history). */
+    public CollectionCalendar.Month month(OrganizationEntity org, LocalDate from, LocalDate to) {
         CurrencyUnit currency = org.currencyUnit();
         CollectionPolicy policy = policies.current();
         OperationsSettings ops = operations.current();
@@ -105,7 +113,6 @@ public class CollectionCalendarService {
                     policy));
         }
         rows.sort(Comparator.comparing(CollectionCalendar.DriverRow::label, String.CASE_INSENSITIVE_ORDER));
-        return new CalendarView(from, to, List.copyOf(rows), CollectionCalendar.summarize(rows),
-                policy.objective().basisPoints(), policy.redThreshold().basisPoints(), org.getCurrency());
+        return new CollectionCalendar.Month(List.copyOf(rows), CollectionCalendar.summarize(rows));
     }
 }

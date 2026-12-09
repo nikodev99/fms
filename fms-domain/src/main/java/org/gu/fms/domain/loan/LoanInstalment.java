@@ -26,8 +26,18 @@ public record LoanInstalment(
         Long interestTxId,
         Long insuranceTxId) {
 
+    /** Payée dans FMS (transactions de trésorerie). */
     public boolean isPaid() {
         return status == InstalmentStatus.PAID;
+    }
+
+    /** Capital remboursé : payée dans FMS ou réglée avant la date de démarrage. */
+    public boolean isSettled() {
+        return status == InstalmentStatus.PAID || status == InstalmentStatus.SETTLED_BEFORE_START;
+    }
+
+    public boolean isSettledBeforeStart() {
+        return status == InstalmentStatus.SETTLED_BEFORE_START;
     }
 
     public boolean isOverdue(LocalDate today) {
@@ -42,6 +52,12 @@ public record LoanInstalment(
     public LoanInstalment paid(LocalDate date, Long account, Long principalTx, Long interestTx, Long insuranceTx) {
         return new LoanInstalment(id, version, loanId, seq, dueDate, principal, interest, insurance, total,
                 balanceAfter, InstalmentStatus.PAID, date, account, principalTx, interestTx, insuranceTx);
+    }
+
+    /** Reprise d'ouverture : réglée avant le démarrage, sans compte ni transaction. */
+    public LoanInstalment settledBeforeStart() {
+        return new LoanInstalment(id, version, loanId, seq, dueDate, principal, interest, insurance, total,
+                balanceAfter, InstalmentStatus.SETTLED_BEFORE_START, null, null, null, null, null);
     }
 
     public LoanInstalment unpaid() {

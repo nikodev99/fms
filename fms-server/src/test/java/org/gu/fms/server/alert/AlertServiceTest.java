@@ -162,7 +162,7 @@ class AlertServiceTest {
 
     private static AppAlert only(List<AppAlert> alerts) {
         assertEquals(1, alerts.size());
-        return alerts.getFirst();
+        return alerts.get(0);
     }
 
     /**
@@ -204,7 +204,7 @@ class AlertServiceTest {
                         : area == ModuleArea.TREASURY ? treasuryRole : area == ModuleArea.FLEET && fleetRole;
             }
         };
-        TreasuryAlerts treasury = new TreasuryAlerts(null, null, null, null, null, null, null, null) {
+        TreasuryAlerts treasury = new TreasuryAlerts(null, null, null, null, null, null, null, null, null, null, null) {
             @Override
             public List<Raw> collect() {
                 return treasuryAlerts;

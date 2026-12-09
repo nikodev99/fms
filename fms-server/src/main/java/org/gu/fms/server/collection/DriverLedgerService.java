@@ -56,6 +56,34 @@ public class DriverLedgerService {
         return result;
     }
 
+    /** Balance of one driver (zero without movements). */
+    public DriverBalance balance(OrganizationEntity org, long driverId) {
+        DriverBalance b = balances(org).get(driverId);
+        Money zero = Money.zero(org.currencyUnit());
+        return b != null ? b : new DriverBalance(driverId, zero, zero, zero);
+    }
+
+    /**
+     * Cancels the movements of an origin (a cancelled payslip, a reversed advance): an opposite movement each, dated
+     * {@code date}, same origin. Movements already cancelled this way balance out and are left alone.
+     */
+    @Transactional
+    public void reverseBySource(OrganizationEntity org, LedgerSource source, long sourceId, LocalDate date,
+                                String label) {
+        Map<String, Long> net = new LinkedHashMap<>();
+        Map<String, DriverLedgerEntity> sample = new LinkedHashMap<>();
+        for (DriverLedgerEntity e : entries.findByOrganisationIdAndSourceAndSourceIdOrderByIdAsc(org.getId(), source,
+                sourceId)) {
+            String key = e.getDriverId() + ":" + e.getRubric();
+            net.merge(key, e.getAmount(), Long::sum);
+            sample.putIfAbsent(key, e);
+        }
+        net.forEach((key, amount) -> {
+            DriverLedgerEntity e = sample.get(key);
+            post(org, e.getDriverId(), date, e.getRubric(), -amount, source, sourceId, label);
+        });
+    }
+
     public List<DriverLedgerEntity> movements(OrganizationEntity org, long driverId) {
         return entries.findByOrganisationIdAndDriverIdOrderByDateDescIdDesc(org.getId(), driverId);
     }

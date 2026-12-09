@@ -25,7 +25,9 @@ import java.util.Objects;
 /**
  * Transactions screen (desktop TransactionService + ReversalService): the ledger of a period, direct entries (create
  * only) and reversals. An entry produced by a module is reversed through its module: a transfer as a whole, a
- * payment of an intervention as is; a collection by a credit note and a closing difference by reopening, never here.
+ * payment of an intervention as is, a salary payment, an advance and an instalment through their
+ * {@link ReversalHandler}; a collection by a credit note, a closing difference by reopening and a loan disbursement
+ * by cancelling the loan, never here.
  */
 @Service
 @Transactional(readOnly = true)
@@ -40,11 +42,12 @@ public class TransactionService {
     private final TreasuryNames names;
     private final OrganizationService organisations;
     private final SettingsAccess access;
+    private final List<ReversalHandler> handlers;
 
     public TransactionService(FinancialTransactionRepository transactions, TransactionCategoryRepository categories,
                               VehicleRepository vehicles, DriverRepository drivers, Ledger ledger,
                               TransferService transfers, TreasuryNames names, OrganizationService organisations,
-                              SettingsAccess access) {
+                              SettingsAccess access, List<ReversalHandler> handlers) {
         this.transactions = transactions;
         this.categories = categories;
         this.vehicles = vehicles;
@@ -54,6 +57,7 @@ public class TransactionService {
         this.names = names;
         this.organisations = organisations;
         this.access = access;
+        this.handlers = List.copyOf(handlers);
     }
 
     /** Entries dated in [from, to], newest first, optionally of one account, direction, category or vehicle. */
@@ -125,7 +129,11 @@ public class TransactionService {
             throw ValidationException.of(FieldError.of(null, refusal));
         }
         FinancialTransactionEntity reversal;
-        if (t.getSource() == TransactionSource.TRANSFER) {
+        ReversalHandler handler = handlers.stream().filter(h -> h.sources().contains(t.getSource())).findFirst()
+                .orElse(null);
+        if (handler != null) {
+            reversal = handler.reverse(org, t, reason);
+        } else if (t.getSource() == TransactionSource.TRANSFER) {
             transfers.reverseFromLedger(org, t.getSourceId(), reason);
             FinancialTransactionEntity reloaded = transactions.findByIdAndOrganisationId(id, org.getId()).orElseThrow();
             reversal = transactions.findByIdAndOrganisationId(Objects.requireNonNull(reloaded.getReversedById()),
@@ -145,7 +153,7 @@ public class TransactionService {
             return "transaction.reversal.already";
         }
         return switch (t.getSource()) {
-            case MANUAL, MAINTENANCE, TRANSFER -> null;
+            case MANUAL, MAINTENANCE, TRANSFER, PAYROLL, ADVANCE, LOAN -> null;
             case COLLECTION -> "transaction.reversal.collection";
             case CASH_CLOSING -> "transaction.reversal.closing";
             case LOAN_DISBURSEMENT -> "loan.reversal.disbursement";
