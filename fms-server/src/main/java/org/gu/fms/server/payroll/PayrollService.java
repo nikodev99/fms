@@ -5,6 +5,7 @@ import org.gu.fms.domain.common.FieldError;
 import org.gu.fms.domain.common.TextRules;
 import org.gu.fms.domain.common.ValidationException;
 import org.gu.fms.domain.driver.Driver;
+import org.gu.fms.domain.driver.Driver.DriverStatus;
 import org.gu.fms.domain.finance.*;
 import org.gu.fms.domain.loan.*;
 import org.gu.fms.domain.money.CurrencyUnit;
@@ -15,13 +16,11 @@ import org.gu.fms.server.collection.DriverLedgerService;
 import org.gu.fms.server.driver.DriverEntity;
 import org.gu.fms.server.driver.DriverRepository;
 import org.gu.fms.server.finance.*;
-import org.gu.fms.server.finance.api.TransactionView;
 import org.gu.fms.server.loan.api.*;
 import org.gu.fms.server.org.OrganizationEntity;
 import org.gu.fms.server.org.OrganizationService;
 import org.gu.fms.server.payroll.api.*;
 import org.gu.fms.server.platform.audit.AuditLog;
-import org.gu.fms.server.platform.crud.DisplayFormats;
 import org.gu.fms.server.platform.crud.Inputs;
 import org.gu.fms.server.platform.error.StaleDataException;
 import org.gu.fms.server.platform.security.CurrentUser;
@@ -29,8 +28,6 @@ import org.gu.fms.server.settings.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDate;
@@ -51,11 +48,11 @@ import java.util.stream.Collectors;
  * <ul>
  *   <li>Prepare: a draft per active driver (or driver who paid during the month), from the first month handled in
  *       FMS (first full month after the start date) to the current month.</li>
- *   <li>Draft: adjustment of the gross (with a reason) and recoveries that can only be lowered (with a note);
- *       recomputed at will.</li>
- *   <li>Validate (owner): a control recomputation first; if an amount changed, the updated draft is kept and the
- *       validation refused so that it is reviewed. Otherwise the amounts are fixed and the recoveries posted to the
- *       driver account.</li>
+ *   <li>Draft: always shown with today's figures (computed on every read, decision of 09/12/2026: nothing to
+ *       recompute by hand); the user saves only the adjustment of the gross (with a reason) and recoveries that can
+ *       only be lowered (with a note).</li>
+ *   <li>Validate (owner): the figures confirmed on the screen must still be those of now, otherwise refused; then
+ *       the amounts are fixed and the recoveries posted to the driver account.</li>
  *   <li>Pay (owner): outflow "Net salaries paid" of the chosen account (payment made outside the application).</li>
  *   <li>Cancel (owner): a draft, or a validated payslip not paid (recoveries given back to the driver account).</li>
  * </ul>
@@ -131,7 +128,7 @@ public class PayrollService {
     public PayslipView get(long id) {
         requireRead();
         OrganizationEntity org = organisations.current();
-        return views(org, List.of(find(org, id))).get(0);
+        return views(org, List.of(find(org, id))).getFirst();
     }
 
     static PayrollView.Totals totals(List<PayslipView> rows) {
@@ -190,7 +187,7 @@ public class PayrollService {
         Map<Long, DriverEntity> byId = new LinkedHashMap<>();
         for (DriverEntity d : drivers.findByOrganisationIdOrderByLastNameAscFirstNameAsc(org.getId())) {
             byId.put(d.getId(), d);
-            if (d.getStatus() == Driver.DriverStatus.ACTIVE) {
+            if (d.getStatus() == DriverStatus.ACTIVE) {
                 ids.add(d.getId());
             }
         }
@@ -208,29 +205,6 @@ public class PayrollService {
             audit.created(AUDIT_TYPE, saved.getId(), snapshot(saved));
         }
         return month(period.toString());
-    }
-
-    /** Recomputes the drafts of the month with today's data (collections, settings, driver accounts). */
-    @Transactional
-    public PayrollView recomputeMonth(String periodText) {
-        access.requireEdit(ModuleArea.PAYROLL);
-        OrganizationEntity org = organisations.current();
-        YearMonth period = month("period", periodText);
-        for (PayslipEntity p : payslips.findByOrganisationIdAndPeriodOrderByIdAsc(org.getId(), period.atDay(1))) {
-            if (p.getStatus() == PayslipStatus.DRAFT) {
-                recompute(org, p);
-            }
-        }
-        return month(period.toString());
-    }
-
-    @Transactional
-    public PayslipView recompute(long id) {
-        access.requireEdit(ModuleArea.PAYROLL);
-        OrganizationEntity org = organisations.current();
-        PayslipEntity p = draftOrFail(org, id);
-        recompute(org, p);
-        return views(org, List.of(p)).get(0);
     }
 
     /** Saves a draft changed by the user: adjustment of the gross and requested recoveries. */
@@ -267,30 +241,33 @@ public class PayrollService {
         ValidationException.throwIfAny(errors);
         PayrollResult result = lowered ? PayrollCalculator.calculate(input(org, p.period(), d, adjustment, wanted)) : probe;
         store(org, entity, d, adjustment, reason, lowered ? note : null, result);
-        return views(org, List.of(entity)).get(0);
+        return views(org, List.of(entity)).getFirst();
     }
 
     // ------------------------------------------------------------------ validation, payment, cancellation
 
     /**
-     * Validates a draft (owner). A control recomputation runs first; when it changes an amount the updated draft is
-     * kept (no rollback for the refusal) and the validation is refused so that it is reviewed.
+     * Validates a draft (owner). The draft is computed again now; the figures the user confirmed ({@code expected*},
+     * read on the screen) must be those of now, otherwise the validation is refused so that the new figures are
+     * reviewed. The amounts are then fixed and the recoveries posted to the driver account.
      */
-    @Transactional(noRollbackFor = ValidationException.class)
-    public PayslipView validate(long id) {
+    @Transactional
+    public PayslipView validate(long id, ValidateRequest r) {
         access.requireEdit(ModuleArea.PAYROLL_CONTROL);
         OrganizationEntity org = organisations.current();
         PayslipEntity entity = draftOrFail(org, id);
-        Payslip before = entity.toDomain(org.currencyUnit(), List.of());
-        recompute(org, entity);
-        Payslip fresh = entity.toDomain(org.currencyUnit(), List.of());
-        if (!sameAmounts(before, fresh)) {
+        Driver d = driver(org, entity.getDriverId());
+        Live live = live(org, entity.toDomain(org.currencyUnit(), List.of()), d);
+        Payslip fresh = live.payslip();
+        if (r == null || r.expectedNetPayable() == null || r.expectedGross() == null
+                || !r.expectedNetPayable().equals(fresh.netPayable().minor()) || !r.expectedGross().equals(fresh.gross().minor())) {
             throw ValidationException.of(FieldError.of(null, "payroll.changedReview"));
         }
         if (fresh.netPayable().isNegative()) {
             throw ValidationException.of(FieldError.of(null, "payroll.warning.negativeNet"));
         }
-        Payslip validated = fresh.validated(currentUser.name(), clock.instant());
+        store(org, entity, d, fresh.adjustment(), fresh.adjustmentReason(), fresh.recoveryNote(), live.result());
+        Payslip validated = entity.toDomain(org.currencyUnit(), List.of()).validated(currentUser.name(), clock.instant());
         entity.apply(validated, clock.instant());
         payslips.saveAndFlush(entity);
         LocalDate today = organisations.today(org);
@@ -303,7 +280,7 @@ public class PayrollService {
                 LedgerSource.PAYROLL, id, label);
         audit.updated(AUDIT_TYPE, id, Map.of("status", PayslipStatus.DRAFT.name()),
                 Map.of("status", PayslipStatus.VALIDATED.name(), "netPayable", fresh.netPayable().minor()), null);
-        return views(org, List.of(entity)).get(0);
+        return views(org, List.of(entity)).getFirst();
     }
 
     /** Records the payment made outside the application: an outflow linked to the payslip (owner). */
@@ -336,7 +313,7 @@ public class PayrollService {
         payslips.saveAndFlush(entity);
         audit.updated(AUDIT_TYPE, id, Map.of("status", PayslipStatus.VALIDATED.name()),
                 Map.of("status", PayslipStatus.PAID.name(), "amount", p.netPayable().minor()), reference);
-        return views(org, List.of(entity)).get(0);
+        return views(org, List.of(entity)).getFirst();
     }
 
     /**
@@ -364,7 +341,7 @@ public class PayrollService {
     public PayslipView reversePayment(long id, String reasonInput) {
         OrganizationEntity org = organisations.current();
         reversePayment(org, id, reason(reasonInput, "transaction.reversal.reasonRequired"));
-        return views(org, List.of(find(org, id))).get(0);
+        return views(org, List.of(find(org, id))).getFirst();
     }
 
     /** Cancels a draft or a validated payslip not paid (owner); validated recoveries go back to the driver account. */
@@ -389,7 +366,7 @@ public class PayrollService {
         payslips.saveAndFlush(entity);
         audit.updated(AUDIT_TYPE, id, Map.of("status", p.status().name()),
                 Map.of("status", PayslipStatus.CANCELLED.name()), text);
-        return views(org, List.of(entity)).get(0);
+        return views(org, List.of(entity)).getFirst();
     }
 
     // ------------------------------------------------------------------ calculation
@@ -402,7 +379,7 @@ public class PayrollService {
                         .map(c -> c.toDomain(currency)).toList(),
                 its.current(),
                 itsBands.findByOrganisationId(org.getId()).stream().map(b -> b.toDomain(currency)).toList(),
-                driverLedger.balance(org, d.id()), policy.current(), requested);
+                driverLedger.balance(org, d.id()), policy.current(), requested, operations.current().startDate());
     }
 
     private Money base(OrganizationEntity org, YearMonth period, long driverId) {
@@ -410,16 +387,23 @@ public class PayrollService {
                 org.currencyUnit());
     }
 
-    /** Recomputes a draft: the recoveries chosen by the user are kept, lowered to the new proposal if needed. */
-    private void recompute(OrganizationEntity org, PayslipEntity entity) {
-        Payslip p = entity.toDomain(org.currencyUnit(), List.of());
-        Driver d = driver(org, p.driverId());
+    /** A draft computed now; its maximum recoveries and warnings. */
+    record Live(Payslip payslip, PayrollResult result, Recoveries max, List<String> warnings) {
+    }
+
+    /**
+     * A draft is always shown with today's figures (collections of the month, settings, driver account): nothing to
+     * recompute by hand. The recoveries chosen by the user are kept, lowered to the new proposal if needed.
+     */
+    private Live live(OrganizationEntity org, Payslip p, Driver d) {
         Recoveries wanted = requested(p);
         PayrollResult probe = PayrollCalculator.calculate(input(org, p.period(), d, p.adjustment(), null));
         Recoveries clamped = wanted == null ? null : clamp(wanted, probe.maxRecoveries());
         PayrollResult r = clamped == null ? probe
                 : PayrollCalculator.calculate(input(org, p.period(), d, p.adjustment(), clamped));
-        store(org, entity, d, p.adjustment(), p.adjustmentReason(), p.recoveryNote(), r);
+        Payslip computed = Payslip.draft(p.id(), p.version(), p.period(), p.driverId(), d.payScheme(),
+                base(org, p.period(), d.id()), p.adjustment(), p.adjustmentReason(), p.recoveryNote(), r);
+        return new Live(computed, r, probe.maxRecoveries(), probe.warnings());
     }
 
     private void store(OrganizationEntity org, PayslipEntity entity, Driver d, Money adjustment, String reason,
@@ -578,6 +562,7 @@ public class PayrollService {
                         Collectors.mapping(l -> l.toDomain(currency), Collectors.toList())));
         Map<Long, DriverBalance> balances = driverLedger.balances(org);
         Map<Long, Driver> driverById = new LinkedHashMap<>();
+        LocalDate start = operations.current().startDate();
         List<PayslipView> views = new ArrayList<>();
         for (PayslipEntity e : entities) {
             Payslip p = e.toDomain(currency, linesById.getOrDefault(e.getId(), List.of()));
@@ -585,16 +570,19 @@ public class PayrollService {
             Recoveries max = null;
             List<String> warnings = List.of();
             if (p.status() == PayslipStatus.DRAFT) {
-                PayrollResult probe = PayrollCalculator.calculate(input(org, p.period(), d, p.adjustment(), null));
-                max = probe.maxRecoveries();
-                warnings = probe.warnings();
+                Live live = live(org, p, d);
+                p = live.payslip();
+                max = live.max();
+                warnings = live.warnings();
             }
+            int fixedDays = PayrollCalculator.fixedDays(p.period(), start, d.hireDate());
             DriverBalance b = balances.get(p.driverId());
             PayslipView.DebtsView debts = b == null ? new PayslipView.DebtsView(0, 0, 0)
                     : new PayslipView.DebtsView(b.shortageDue().minor(), b.advanceDue().minor(),
                     b.otherDebtDue().minor());
             views.add(new PayslipView(p.id(), e.getVersion(), p.period().toString(), p.driverId(), d.displayName(),
-                    p.payScheme(), Inputs.basisPoints(d.commissionRate()), Inputs.minor(d.fixedSalary()),
+                    p.payScheme(), Inputs.basisPoints(d.commissionRate()), Inputs.minor(d.fixedSalary()), fixedDays,
+                    p.period().lengthOfMonth(),
                     p.collectionsBase().minor(), p.fixedPart().minor(), p.commission().minor(),
                     p.adjustment().minor(), p.adjustmentReason(), p.gross().minor(), p.employeeContributions().minor(),
                     p.its().minor(), p.itsParts(), p.netBeforeRecoveries().minor(), p.advanceRecovered().minor(),

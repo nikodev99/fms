@@ -19,4 +19,11 @@ public interface UserAccountRepository extends JpaRepository<UserAccountEntity, 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from UserAccountEntity u where u.id = :id")
     Optional<UserAccountEntity> lockById(@Param("id") long id);
+
+    /** Members of an organisation whose account is active (the plan's "users" limit). */
+    @Query("""
+            select count(u) from UserAccountEntity u, MembershipEntity m where m.userId = u.id
+            and m.organisationId = :org and u.status = org.gu.fms.server.account.UserAccountEntity.Status.ACTIVE""")
+    long countActiveMembers(@Param("org") long organisationId);
+
 }

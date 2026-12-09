@@ -24,15 +24,15 @@ public record OperationsSettings(LocalDate startDate, ClosingFrequency frequency
     }
 
     /**
-     * Premier mois de paie traité dans l'application : le premier mois entièrement couvert (le mois de la date de
-     * démarrage si elle tombe le 1er, sinon le mois suivant). Un mois commencé avant le démarrage se paie hors FMS :
-     * ses versements et ses jours de travail ne sont pas tous connus. Null sans date de démarrage.
+     * Premier mois de paie traité dans l'application : le mois de la date de démarrage (décision du 09/12/2026). Un
+     * chauffeur qui commence avec l'activité est payé à la fin de ce mois : sa commission porte sur les versements
+     * reçus depuis le démarrage, son fixe est au prorata des jours (PayrollCalculator.fixedDays). Null sans date de
+     * démarrage.
      */
     public YearMonth firstPayrollMonth() {
         if (startDate == null) {
             return null;
         }
-        YearMonth month = YearMonth.from(startDate);
-        return startDate.getDayOfMonth() == 1 ? month : month.plusMonths(1);
+        return YearMonth.from(startDate);
     }
 }

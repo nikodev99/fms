@@ -63,6 +63,8 @@ public class SecurityEventEntity {
 
     public Long getId() { return id; }
     public Long getUserId() { return userId; }
+    public String getIpAddress() { return ipAddress; }
+    public String getUserAgent() { return userAgent; }
     public Long getOrganisationId() { return organisationId; }
     public String getEvent() { return event; }
     public String getDetail() { return detail; }

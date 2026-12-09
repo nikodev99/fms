@@ -28,6 +28,17 @@ public class SecurityEvents {
     public static final String PASSWORD_RESET = "PASSWORD_RESET";
     public static final String TWO_FACTOR_ENABLED = "TWO_FACTOR_ENABLED";
     public static final String TWO_FACTOR_DISABLED = "TWO_FACTOR_DISABLED";
+    public static final String INVITATION_SENT = "INVITATION_SENT";
+    public static final String INVITATION_CANCELLED = "INVITATION_CANCELLED";
+    public static final String INVITATION_ACCEPTED = "INVITATION_ACCEPTED";
+    public static final String MEMBER_ROLE_CHANGED = "MEMBER_ROLE_CHANGED";
+    public static final String MEMBER_DISABLED = "MEMBER_DISABLED";
+    public static final String MEMBER_ENABLED = "MEMBER_ENABLED";
+    public static final String PROFILE_UPDATED = "PROFILE_UPDATED";
+    public static final String PASSWORD_CHANGED = "PASSWORD_CHANGED";
+    public static final String EMAIL_CHANGE_REQUESTED = "EMAIL_CHANGE_REQUESTED";
+    public static final String EMAIL_CHANGED = "EMAIL_CHANGED";
+    public static final String SESSION_SIGNED_OUT = "SESSION_SIGNED_OUT";
 
     private final SecurityEventRepository repository;
     private final JsonMapper json;

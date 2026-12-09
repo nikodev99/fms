@@ -93,6 +93,30 @@ public class UserAccountEntity {
         return u;
     }
 
+    /** Account created by accepting an invitation: the click on the invitation link verified the address. */
+    public static UserAccountEntity invited(String email, String fullName, String phone, String passwordHash,
+                                            Instant now) {
+        return verified(email, fullName, phone, passwordHash, now);
+    }
+
+    void rename(String newFullName, String newPhone, Instant now) {
+        fullName = newFullName;
+        phone = newPhone;
+        updatedAt = now;
+    }
+
+    /** New address, verified by the link sent to it. */
+    void changeEmail(String newEmail, Instant now) {
+        email = newEmail;
+        emailVerifiedAt = now;
+        updatedAt = now;
+    }
+
+    void setStatus(Status newStatus, Instant now) {
+        status = newStatus;
+        updatedAt = now;
+    }
+
     public boolean isActive() {
         return status == Status.ACTIVE;
     }

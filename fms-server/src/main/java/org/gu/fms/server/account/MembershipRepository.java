@@ -9,4 +9,6 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
 
     /** Version 1: at most one (unique index membership_user_uq). */
     Optional<MembershipEntity> findByUserId(long userId);
+
+    java.util.List<MembershipEntity> findByOrganisationIdOrderByIdAsc(long organisationId);
 }

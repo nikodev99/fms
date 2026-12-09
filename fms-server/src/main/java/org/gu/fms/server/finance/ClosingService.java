@@ -49,6 +49,7 @@ public class ClosingService {
     static final String AUDIT_TYPE = "cash_closing";
 
     private final CashClosingRepository closings;
+    private final CashCountLineRepository countLines;
     private final FinancialAccountRepository accounts;
     private final FinancialTransactionRepository transactions;
     private final Ledger ledger;
@@ -59,10 +60,11 @@ public class ClosingService {
     private final AuditLog audit;
     private final Clock clock;
 
-    public ClosingService(CashClosingRepository closings, FinancialAccountRepository accounts,
-                          FinancialTransactionRepository transactions, Ledger ledger, DailyPointService dailyPoints,
-                          OperationsSettingsService operations, OrganizationService organisations,
+    public ClosingService(CashClosingRepository closings, CashCountLineRepository countLines,
+                          FinancialAccountRepository accounts, FinancialTransactionRepository transactions, Ledger ledger,
+                          DailyPointService dailyPoints, OperationsSettingsService operations, OrganizationService organisations,
                           SettingsAccess access, AuditLog audit, Clock clock) {
+        this.countLines = countLines;
         this.closings = closings;
         this.accounts = accounts;
         this.transactions = transactions;
@@ -88,23 +90,28 @@ public class ClosingService {
             }
             CashClosingEntity last = latest(org, a.getId());
             ClosingView lastView = last == null ? null : view(last, a.getName(), true, org);
+            boolean countable = countable(org, a);
+            boolean countRequired = countable && last != null && lastView.count().isEmpty();
+            List<ClosingRowView.Denomination> denominations = countable ? denominations(org) : List.of();
             ClosingPeriod period = ClosingSchedule.next(a.getOpeningDate(), ops, last == null ? null : last.getDate());
             if (period == null) {
                 rows.add(new ClosingRowView(a.getId(), a.getName(), a.getType().name(), "NOT_STARTED", null, null, null,
-                        null, null, null, null, null, null, 0, 0, lastView, org.getCurrency()));
+                        null, null, null, null, null, null, 0, 0, lastView, countable, countRequired, denominations,
+                        org.getCurrency()));
                 continue;
             }
             LocalDate to = period.end().isAfter(today) ? today : period.end();
             ClosingFigures f = to.isBefore(period.start()) ? null : figures(org, a, period.start(), to);
             int pending = to.isBefore(period.start()) ? 0 : pendingCache.computeIfAbsent(period.start() + "/" + to,
-                    k -> dailyPoints.pendingByDay(org, period.start(), to).values().stream()
+                    _ -> dailyPoints.pendingByDay(org, period.start(), to).values().stream()
                             .mapToInt(Integer::intValue).sum());
             rows.add(new ClosingRowView(a.getId(), a.getName(), a.getType().name(),
                     period.closableOn(today) ? "DUE" : "RUNNING", period.start(), period.end(), to,
                     f == null ? null : f.opening().minor(), f == null ? null : f.inflows().minor(),
                     f == null ? null : f.outflows().minor(), f == null ? null : f.transfersIn().minor(),
                     f == null ? null : f.transfersOut().minor(), f == null ? null : f.expected().minor(),
-                    ClosingSchedule.late(period, ops, today), pending, lastView, org.getCurrency()));
+                    ClosingSchedule.late(period, ops, today), pending, lastView, countable, countRequired,
+                    denominations, org.getCurrency()));
         }
         return rows;
     }
@@ -183,8 +190,13 @@ public class ClosingService {
         String explanation = TextRules.normalize(r.explanation());
         Money actual = Inputs.money(r.actual(), currency);
         ClosingFigures figures = figures(org, account, period.start(), period.end());
-        ValidationException.throwIfAny(ClosingRules.validate(period.end(), today, account.toDomain(currency), figures,
-                actual, explanation));
+        List<CashCountLine> count = count(r);
+        boolean countable = countable(org, account);
+        boolean previousUncounted = countable && last != null && !countLines.existsByClosingId(last.getId());
+        List<FieldError> errors = new ArrayList<>(ClosingRules.validate(period.end(), today,
+                account.toDomain(currency), figures, actual, explanation));
+        errors.addAll(CashCountRules.validate(count, countable, previousUncounted, org.getCurrency(), actual));
+        ValidationException.throwIfAny(errors);
         Map<LocalDate, Integer> pending = dailyPoints.pendingByDay(org, period.start(), period.end());
         if (!pending.isEmpty()) {
             Map.Entry<LocalDate, Integer> first = pending.entrySet().iterator().next();
@@ -198,6 +210,8 @@ public class ClosingService {
                 figures.expected(), actual, difference, explanation, null, ledger.user(), now, ClosingStatus.CLOSED,
                 null, null);
         CashClosingEntity saved = closings.saveAndFlush(new CashClosingEntity(org.getId(), draft, now));
+        long closingId = saved.getId();
+        countLines.saveAllAndFlush(count.stream().map(l -> new CashCountLineEntity(org.getId(), closingId, l)).toList());
         if (!difference.isZero()) {
             boolean surplus = difference.isPositive();
             FinancialTransactionEntity posted = ledger.post(org, new FinancialTransaction(null, 0, period.end(), null,
@@ -255,7 +269,7 @@ public class ClosingService {
     private ClosingFigures figures(OrganizationEntity org, FinancialAccountEntity a, LocalDate from, LocalDate to) {
         CurrencyUnit currency = org.currencyUnit();
         long before = a.getOpeningBalance() + transactions.signedTotalUpTo(org.getId(), a.getId(), from.minusDays(1));
-        Object[] sums = transactions.figures(org.getId(), a.getId(), from, to).get(0);
+        Object[] sums = transactions.figures(org.getId(), a.getId(), from, to).getFirst();
         return new ClosingFigures(Money.of(before, currency), Money.of(n(sums[0]), currency),
                 Money.of(n(sums[1]), currency), Money.of(n(sums[2]), currency), Money.of(n(sums[3]), currency));
     }
@@ -264,12 +278,46 @@ public class ClosingService {
         return value == null ? 0 : ((Number) value).longValue();
     }
 
-    private static ClosingView view(CashClosingEntity entity, String accountName, boolean latest, OrganizationEntity org) {
+    private ClosingView view(CashClosingEntity entity, String accountName, boolean latest, OrganizationEntity org) {
         CashClosing c = entity.toDomain(org.currencyUnit());
+        List<ClosingView.CountView> count = countLines.findByClosingIdInOrderByClosingIdAscIdAsc(List.of(entity.getId()))
+                .stream().map(CashCountLineEntity::toDomain)
+                .map(l -> new ClosingView.CountView(l.kind().name(), l.value(), l.quantity(), l.amount())).toList();
         return new ClosingView(entity.getId(), c.accountId(), accountName, c.periodStart(), c.date(),
                 c.openingBalance().minor(), c.inflows().minor(), c.outflows().minor(), c.transfersIn().minor(),
                 c.transfersOut().minor(), c.expected().minor(), c.actual().minor(), c.difference().minor(),
                 c.explanation(), c.cashier(), c.closedAt(), c.status(), c.reopenReason(), c.reopenedAt(),
-                latest && c.status() == ClosingStatus.CLOSED, org.getCurrency());
+                latest && c.status() == ClosingStatus.CLOSED, count, org.getCurrency());
+    }
+
+    /** A cash account whose currency has a known range of notes and coins. */
+    private static boolean countable(OrganizationEntity org, FinancialAccountEntity a) {
+        return a.getType() == AccountType.CASH && !CashCountRules.denominations(org.getCurrency()).isEmpty();
+    }
+
+    private static List<ClosingRowView.Denomination> denominations(OrganizationEntity org) {
+        return CashCountRules.denominations(org.getCurrency()).stream()
+                .map(d -> new ClosingRowView.Denomination(d.kind().name(), d.value())).toList();
+    }
+
+    /** Lines with a quantity; an unknown kind or a missing value is refused by the rules. */
+    static List<CashCountLine> count(CloseRequest r) {
+        if (r.count() == null) {
+            return List.of();
+        }
+        List<CashCountLine> lines = new ArrayList<>();
+        for (CloseRequest.CountLine l : r.count()) {
+            if (l == null || l.quantity() == null || l.quantity() == 0) {
+                continue;
+            }
+            CashDenomination.Kind kind;
+            try {
+                kind = CashDenomination.Kind.valueOf(String.valueOf(l.kind()));
+            } catch (IllegalArgumentException e) {
+                throw ValidationException.of(FieldError.of("count", "closing.count.unknownDenomination", l.value()));
+            }
+            lines.add(new CashCountLine(kind, l.value() == null ? 0 : l.value(), l.quantity()));
+        }
+        return lines;
     }
 }

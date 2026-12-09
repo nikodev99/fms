@@ -35,11 +35,6 @@ public class PayrollController {
         return payroll.prepare(request.period());
     }
 
-    @PostMapping("/recompute")
-    public PayrollView recomputeMonth(@RequestBody PrepareRequest request) {
-        return payroll.recomputeMonth(request.period());
-    }
-
     @GetMapping("/{id}")
     public PayslipView get(@PathVariable long id) {
         return payroll.get(id);
@@ -50,14 +45,9 @@ public class PayrollController {
         return payroll.save(id, request);
     }
 
-    @PostMapping("/{id}/recompute")
-    public PayslipView recompute(@PathVariable long id) {
-        return payroll.recompute(id);
-    }
-
     @PostMapping("/{id}/validate")
-    public PayslipView validate(@PathVariable long id) {
-        return payroll.validate(id);
+    public PayslipView validate(@PathVariable long id, @RequestBody ValidateRequest request) {
+        return payroll.validate(id, request);
     }
 
     @PostMapping("/{id}/pay")

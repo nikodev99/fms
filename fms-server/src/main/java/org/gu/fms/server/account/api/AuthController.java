@@ -8,13 +8,7 @@ import org.gu.fms.server.platform.error.ApiProblemHandler;
 import org.gu.fms.server.platform.security.ClientInfo;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CookieValue;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
@@ -32,6 +26,9 @@ import java.util.Map;
  * POST activity               204                  the user is working (at most once a minute; inactivity sign-out)
  * POST password/forgot        202
  * POST password/reset         204                  every session closed
+ * GET  invitation?token=      200 InvitationLookup what the invitation page shows
+ * POST invitation/accept      200 SignInView       account + membership created, signed in (cookie set)
+ * POST email/confirm          204                  new address of the profile confirmed by its link
  * </pre>
  * Rate limiting per IP address belongs to the reverse proxy in front of the API (see the README).
  */
@@ -46,13 +43,35 @@ public class AuthController {
     private final AuthService auth;
     private final PasswordResetService passwordReset;
     private final RefreshCookie cookie;
+    private final InvitationService invitations;
+    private final ProfileService profile;
 
     public AuthController(SignupService signups, AuthService auth, PasswordResetService passwordReset,
-                          RefreshCookie cookie) {
+                          RefreshCookie cookie, InvitationService invitations, ProfileService profile) {
         this.signups = signups;
         this.auth = auth;
         this.passwordReset = passwordReset;
         this.cookie = cookie;
+        this.invitations = invitations;
+        this.profile = profile;
+    }
+
+    @GetMapping("/invitation")
+    public TeamViews.InvitationLookup invitation(@RequestParam String token) {
+        return invitations.lookup(token);
+    }
+
+    @PostMapping("/invitation/accept")
+    public ResponseEntity<SignInView> acceptInvitation(@RequestBody TeamViews.AcceptInvitationRequest request,
+                                                       HttpServletRequest http) {
+        return respond(invitations.accept(request.token(), request.fullName(), request.phone(), request.password(),
+                ClientInfo.of(http)));
+    }
+
+    @PostMapping("/email/confirm")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void confirmEmail(@RequestBody TokenRequest request, HttpServletRequest http) {
+        profile.confirmEmailChange(request.token(), ClientInfo.of(http));
     }
 
     @PostMapping("/signup")

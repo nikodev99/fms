@@ -14,10 +14,12 @@ import java.util.List;
  * @param maxAdvance       for a draft: the largest advance recovery proposed (a recovery can only be lowered)
  * @param debts            what the driver owes today (driver account), for the recoveries
  * @param warnings         message keys of the calculation (ITS scale missing, negative net…)
- * @param changeRefusal    message key: why the payslip cannot be changed anymore; null for a draft
+ * @param fixedDays        days of the month paid in fixed salary (pro rata in the month of the start date or of the
+ *                         hiring), out of {@code monthDays}
  */
 public record PayslipView(Long id, long version, String period, Long driverId, String driverName, PayScheme payScheme,
-                          Integer commissionBp, Long fixedSalary, long collectionsBase, long fixedPart,
+                          Integer commissionBp, Long fixedSalary, int fixedDays, int monthDays,
+                          long collectionsBase, long fixedPart,
                           long commission, long adjustment, String adjustmentReason, long gross,
                           long employeeContributions, long its, BigDecimal itsParts, long netBeforeRecoveries,
                           long advanceRecovered, long shortageRecovered, long otherDebtRecovered, String recoveryNote,

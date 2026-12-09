@@ -16,6 +16,18 @@ public interface DailyPointRepository extends JpaRepository<DailyPointEntity, Lo
 
     boolean existsByOrganisationId(Long organisationId);
 
+    /** Expected of the validated days per month in [from, to]: [epoch day of the month's first day, total]. */
+    @Query(nativeQuery = true, value = "select cast(cast(date_trunc('month', cast(point_date as timestamp)) as date) - date '1970-01-01' as bigint),"
+            + " cast(sum(expected) as bigint) from daily_point"
+            + " where organisation_id = :org and point_date between :from and :to group by 1")
+    List<Object[]> expectedByMonth(@Param("org") long organisationId, @Param("from") LocalDate from,
+                                   @Param("to") LocalDate to);
+
+    /** Last validated day as an epoch day, or null. */
+    @Query(nativeQuery = true, value = "select cast(max(point_date) - date '1970-01-01' as bigint) from daily_point"
+            + " where organisation_id = :org")
+    Long lastDate(@Param("org") long organisationId);
+
     /** First date as an epoch day, or null. */
     @Query(nativeQuery = true, value = "select cast(min(point_date) - date '1970-01-01' as bigint) from daily_point"
             + " where organisation_id = :org")

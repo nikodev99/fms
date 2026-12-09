@@ -46,6 +46,10 @@ public class MembershipEntity {
         this.createdAt = now;
     }
 
+    void changeRole(Role newRole) {
+        role = newRole;
+    }
+
     public Long getId() { return id; }
     public long getUserId() { return userId; }
     public long getOrganisationId() { return organisationId; }

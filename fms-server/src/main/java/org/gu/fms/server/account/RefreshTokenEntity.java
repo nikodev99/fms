@@ -20,7 +20,15 @@ import java.util.UUID;
 @Table(name = "refresh_token")
 public class RefreshTokenEntity {
 
-    public enum RevokeReason { ROTATED, LOGOUT, REUSE_DETECTED, PASSWORD_RESET, TWO_FACTOR_CHANGED, USER_DISABLED, IDLE_TIMEOUT }
+    public enum RevokeReason {
+        ROTATED, LOGOUT, REUSE_DETECTED, PASSWORD_RESET, TWO_FACTOR_CHANGED, USER_DISABLED, IDLE_TIMEOUT,
+        /** Closed from the profile, from another device. */
+        SIGNED_OUT_REMOTELY,
+        /** The password was changed from the profile (the current device stays signed in). */
+        PASSWORD_CHANGED,
+        /** The owner changed the member's role: the next sign-in carries the new one. */
+        ROLE_CHANGED
+    }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -92,6 +100,9 @@ public class RefreshTokenEntity {
     }
 
     public Long getId() { return id; }
+    public String getUserAgent() { return userAgent; }
+    public String getIpAddress() { return ipAddress; }
+    public Instant getCreatedAt() { return createdAt; }
     public long getUserId() { return userId; }
     public UUID getFamilyId() { return familyId; }
     public Instant getExpiresAt() { return expiresAt; }

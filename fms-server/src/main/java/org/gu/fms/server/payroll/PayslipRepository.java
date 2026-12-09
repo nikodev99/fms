@@ -29,6 +29,17 @@ public interface PayslipRepository extends JpaRepository<PayslipEntity, Long> {
 
     boolean existsByOrganisationId(Long organisationId);
 
+    /**
+     * Payslips validated or paid of the months [from, to] (first days), per month: [epoch day of the period, employer
+     * cost, shortages recovered]. What the operating result counts.
+     */
+    @Query(nativeQuery = true, value = "select cast(period - date '1970-01-01' as bigint),"
+            + " cast(coalesce(sum(employer_cost), 0) as bigint), cast(coalesce(sum(shortage_recovered), 0) as bigint)"
+            + " from payslip where organisation_id = :org and period between :from and :to"
+            + " and status in ('VALIDATED', 'PAID') group by period")
+    List<Object[]> costByMonth(@Param("org") long organisationId, @Param("from") LocalDate from,
+                               @Param("to") LocalDate to);
+
     /** First month with a payslip not cancelled, as an epoch day of its first day; null without one. */
     @Query(nativeQuery = true, value = "select cast(min(period) - date '1970-01-01' as bigint) from payslip"
             + " where organisation_id = :org and status <> 'CANCELLED'")

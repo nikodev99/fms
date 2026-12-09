@@ -6,7 +6,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Dashboard of a month ({@code ?month=yyyy-MM}) or since the start date (no parameter). */
+/** Dashboard of a month ({@code ?month=yyyy-MM}; the current month without it), limited to the sections of the member's role. */
 @RestController
 @RequestMapping("/api/dashboard")
 public class DashboardController {

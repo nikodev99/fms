@@ -76,6 +76,21 @@ public interface FinancialTransactionRepository extends TenantRepository<Financi
             + " and reversal_of_id is null and reversed_by_id is null")
     long paidFor(@Param("org") long organisationId, @Param("source") String source, @Param("sourceId") long sourceId);
 
+    /**
+     * Totals of [from, to] grouped by month, category, nature, direction and vehicle (dashboard): [epoch day of the
+     * month's first day, category id, nature, direction, vehicle id or null, signed total].
+     */
+    @Query(nativeQuery = true, value = "select cast(cast(date_trunc('month', cast(tx_date as timestamp)) as date) - date '1970-01-01' as bigint),"
+            + " category_id, nature, direction, vehicle_id, cast(sum(" + SIGNED + ") as bigint) from financial_transaction"
+            + " where organisation_id = :org and tx_date between :from and :to group by 1, 2, 3, 4, 5")
+    List<Object[]> monthlyTotals(@Param("org") long organisationId, @Param("from") LocalDate from,
+                                 @Param("to") LocalDate to);
+
+    List<FinancialTransactionEntity> findTop8ByOrganisationIdAndDateBetweenOrderByDateDescIdDesc(Long organisationId,
+                                                                                                 LocalDate from, LocalDate to);
+
+    long countByOrganisationIdAndDateBetween(Long organisationId, LocalDate from, LocalDate to);
+
     /** First date of the ledger as an epoch day, or null. */
     @Query(nativeQuery = true, value = "select cast(min(tx_date) - date '1970-01-01' as bigint) from financial_transaction"
             + " where organisation_id = :org")

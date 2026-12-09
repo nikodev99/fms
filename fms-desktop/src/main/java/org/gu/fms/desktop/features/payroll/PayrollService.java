@@ -7,6 +7,7 @@ import org.gu.fms.desktop.features.collection.DriverLedgerService;
 import org.gu.fms.desktop.features.driver.DriverRepository;
 import org.gu.fms.desktop.features.finance.CategoryRepository;
 import org.gu.fms.desktop.features.finance.Ledger;
+import org.gu.fms.desktop.features.settings.OperationsService;
 import org.gu.fms.desktop.platform.audit.AuditAction;
 import org.gu.fms.desktop.platform.audit.AuditLog;
 import org.gu.fms.desktop.platform.db.StaleDataException;
@@ -51,6 +52,7 @@ public final class PayrollService implements CrudService<Payslip> {
 
     static final String AUDIT_TYPE = "payslip";
 
+    private final OperationsService operations;
     private final PayslipRepository payslips;
     private final UserSession session;
     private final DriverRepository drivers;
@@ -72,8 +74,9 @@ public final class PayrollService implements CrudService<Payslip> {
                           PayrollContributionRepository contributions, ItsBandRepository itsBands,
                           ItsSettingsService its, RecoveryPolicyService policy, DriverLedgerService driverLedger,
                           CategoryRepository categories, Ledger ledger, TransactionManager tx, AuditLog audit,
-                          Clock clock, AppSettings settings, UserSession session) {
+                          Clock clock, AppSettings settings, UserSession session, OperationsService operations) {
         this.session = session;
+        this.operations = operations;
         this.payslips = payslips;
         this.drivers = drivers;
         this.collections = collections;
@@ -88,6 +91,11 @@ public final class PayrollService implements CrudService<Payslip> {
         this.audit = audit;
         this.clock = clock;
         this.settings = settings;
+    }
+
+    /** Premier mois de paie traité dans FMS (premier mois entier après la date de démarrage), ou null. */
+    public YearMonth firstMonth() {
+        return operations.load().firstPayrollMonth();
     }
 
     @Override
@@ -112,6 +120,16 @@ public final class PayrollService implements CrudService<Payslip> {
     public int prepare(YearMonth period) {
         if (period.atDay(1).isAfter(ledger.today())) {
             throw ValidationException.of(FieldError.of("period", "payroll.periodFuture"));
+        }
+        YearMonth first = firstMonth();
+        if (first == null) {
+            throw ValidationException.of(FieldError.of("period", "payroll.noStartDate"));
+        }
+        if (period.isBefore(first)) {
+            java.time.format.DateTimeFormatter month = java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy",
+                    java.util.Locale.FRENCH);
+            throw ValidationException.of(FieldError.of("period", "payroll.beforeFirstMonth", period.format(month),
+                    first.format(month)));
         }
         return tx.inTransaction(c -> {
             Set<Long> ids = new LinkedHashSet<>();
@@ -310,7 +328,8 @@ public final class PayrollService implements CrudService<Payslip> {
 
     private PayrollInput input(YearMonth period, Driver d, Money adjustment, Recoveries requested) {
         return new PayrollInput(period, d, base(period, d.id()), adjustment, contributions.findAll(), its.load(),
-                itsBands.findAll(), driverLedger.balance(d.id()), policy.load(), requested);
+                itsBands.findAll(), driverLedger.balance(d.id()), policy.load(), requested,
+                operations.load().startDate());
     }
 
     private Money base(YearMonth period, long driverId) {

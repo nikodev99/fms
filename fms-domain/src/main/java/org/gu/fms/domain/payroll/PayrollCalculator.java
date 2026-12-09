@@ -11,6 +11,7 @@ import org.gu.fms.domain.money.Money;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.*;
 
 /**
@@ -20,12 +21,12 @@ import java.util.*;
  *   <li>Fixe et commission selon l'accord du chauffeur ; commission = versements reçus du mois × taux.</li>
  *   <li>Brut = fixe + commission + ajustement (jamais négatif).</li>
  *   <li>Cotisations en vigueur au 1er du mois, si « Appliquer » = Oui ; CNSS, CAMU et TUS seulement pour un
- *       chauffeur déclaré à la CNSS. Assiette = min(brut, plafond) − plancher.</li>
- *   <li>ITS (si activé et chauffeur assujetti) : barème annuel appliqué au brut × 12 diminué de la retraite
+ *       chauffeur déclaré à la CNSS. Assiette = min (brut, plafond) − plancher.</li>
+ *   <li>ITS (si activé et chauffeur assujetti) : barème annuel appliqué au brut × 12 diminués de la retraite
  *       salariale × 12 (voir {@link ItsScale}), puis divisé par 12.</li>
  *   <li>Net avant retenues = brut − cotisations salariales − ITS.</li>
  *   <li>Retenues proposées, dans cet ordre et dans la limite du net : avances, manquants, autres dettes
- *       (manquants + autres dettes plafonnés par la politique). L'utilisateur peut les diminuer.</li>
+ *       (manquants + autres dettes plafonnées par la politique). L'utilisateur peut les diminuer.</li>
  *   <li>Coût employeur = brut + charges patronales (c'est lui qui entre dans le résultat).</li>
  * </ol>
  * Arrondi commercial (demi supérieur) au franc pour la commission, chaque cotisation et l'ITS mensuel.
@@ -38,6 +39,34 @@ public final class PayrollCalculator {
     private PayrollCalculator() {
     }
 
+    /**
+     * Jours du mois payés en fixe : du premier jour travaillé — la date de démarrage de l'activité ou l'embauche,
+     * la plus tardive des deux, si elle tombe dans le mois — à la fin du mois. Mois complet sinon ; 0 si ce premier
+     * jour est après le mois.
+     */
+    public static int fixedDays(YearMonth period, LocalDate activityStart, LocalDate hireDate) {
+        LocalDate first = period.atDay(1);
+        for (LocalDate d : new LocalDate[] {activityStart, hireDate}) {
+            if (d != null && d.isAfter(first)) {
+                first = d;
+            }
+        }
+        if (first.isAfter(period.atEndOfMonth())) {
+            return 0;
+        }
+        return period.lengthOfMonth() - first.getDayOfMonth() + 1;
+    }
+
+    /** Fixe × jours ÷ jours du mois, arrondi commercial à l'unité de la devise. */
+    static Money prorata(Money monthly, YearMonth period, int days) {
+        if (days >= period.lengthOfMonth()) {
+            return monthly;
+        }
+        long minor = java.math.BigDecimal.valueOf(monthly.minor()).multiply(java.math.BigDecimal.valueOf(days))
+                .divide(java.math.BigDecimal.valueOf(period.lengthOfMonth()), 0, ROUNDING).longValueExact();
+        return Money.of(minor, monthly.currency());
+    }
+
     public static PayrollResult calculate(PayrollInput in) {
         CurrencyUnit currency = in.collectionsBase().currency();
         Money zero = Money.zero(currency);
@@ -46,7 +75,9 @@ public final class PayrollCalculator {
         Set<String> warnings = new LinkedHashSet<>();
 
         PayScheme scheme = d.payScheme();
-        Money fixed = scheme != null && scheme.hasFixedPart() && d.fixedSalary() != null ? d.fixedSalary() : zero;
+        Money fixed = scheme != null && scheme.hasFixedPart() && d.fixedSalary() != null
+                ? prorata(d.fixedSalary(), in.period(), fixedDays(in.period(), in.activityStart(), d.hireDate()))
+                : zero;
         Money commission = scheme != null && scheme.hasCommission() && d.commissionRate() != null
                 ? in.collectionsBase().percent(d.commissionRate().value(), ROUNDING) : zero;
         if (commission.isNegative()) {

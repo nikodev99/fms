@@ -27,9 +27,15 @@ public interface CollectionEntryRepository extends TenantRepository<CollectionEn
     long receivedBetween(@Param("org") long organisationId, @Param("driver") long driverId,
                          @Param("from") LocalDate from, @Param("to") LocalDate to);
 
+    /** Received per month in [from, to] (collections minus credit notes): [epoch day of the month's first day, total]. */
+    @Query(nativeQuery = true, value = "select cast(cast(date_trunc('month', cast(entry_date as timestamp)) as date) - date '1970-01-01' as bigint),"
+            + " cast(sum(case when kind = 'CREDIT_NOTE' then -amount else amount end) as bigint) from collection_entry"
+            + " where organisation_id = :org and entry_date between :from and :to group by 1")
+    List<Object[]> receivedByMonth(@Param("org") long organisationId, @Param("from") LocalDate from,
+                                   @Param("to") LocalDate to);
+
     /** Drivers who paid (or got a credit note) in [from, to]. */
     @Query(nativeQuery = true, value = "select distinct driver_id from collection_entry where organisation_id = :org"
             + " and entry_date between :from and :to")
-    List<Long> driversBetween(@Param("org") long organisationId, @Param("from") LocalDate from,
-                              @Param("to") LocalDate to);
+    List<Long> driversBetween(@Param("org") long organisationId, @Param("from") LocalDate from, @Param("to") LocalDate to);
 }

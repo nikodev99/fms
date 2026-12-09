@@ -22,6 +22,9 @@ public class EmailTemplates {
     public static final String TWO_FACTOR_CHANGED = "TWO_FACTOR_CHANGED";
     public static final String PASSWORD_RESET = "PASSWORD_RESET";
     public static final String PASSWORD_CHANGED = "PASSWORD_CHANGED";
+    public static final String INVITATION = "INVITATION";
+    public static final String EMAIL_CHANGE = "EMAIL_CHANGE";
+    public static final String EMAIL_CHANGED = "EMAIL_CHANGED";
 
     private static final String SIGNATURE = "L'équipe FMS — Global Underscore";
 
@@ -150,6 +153,72 @@ public class EmailTemplates {
         return new EmailMessage(PASSWORD_CHANGED, to, "Votre mot de passe a été changé — FMS", text, html);
     }
 
+    /** Invitation of a member: the link opens the page where the invitee chooses his name and password. */
+    public EmailMessage invitation(String to, String inviterName, String organisationName, String roleLabel,
+                                   String token, Duration ttl) {
+        String link = link("/invitation", token);
+        String text = """
+                Bonjour,
+
+                %s vous invite à rejoindre « %s » sur FMS en tant que %s.
+                Pour accepter et choisir votre mot de passe, ouvrez ce lien :
+                %s
+
+                Le lien est valable %s. Si vous ne connaissez pas cette entreprise, ignorez ce message.
+
+                %s
+                """.formatted(inviterName, organisationName, roleLabel, link, hours(ttl), SIGNATURE);
+        String html = page("Invitation sur FMS",
+                "<p>Bonjour,</p>"
+                        + "<p>" + esc(inviterName) + " vous invite à rejoindre « " + esc(organisationName)
+                        + " » sur FMS en tant que <strong>" + esc(roleLabel) + "</strong>.</p>"
+                        + button(link, "Accepter l'invitation")
+                        + "<p class=\"muted\">Le lien est valable " + hours(ttl) + ". Si vous ne connaissez pas cette"
+                        + " entreprise, ignorez ce message.</p>");
+        return new EmailMessage(INVITATION, to, "Invitation à rejoindre " + organisationName + " — FMS", text, html);
+    }
+
+    /** Sent to the NEW address: it becomes the sign-in address once the link is opened. */
+    public EmailMessage emailChange(String to, String fullName, String token, Duration ttl) {
+        String link = link("/profil/email", token);
+        String text = """
+                Bonjour %s,
+
+                Pour utiliser cette adresse avec votre compte FMS, ouvrez ce lien :
+                %s
+
+                Le lien est valable %s. Si vous n'avez rien demandé, ignorez ce message.
+
+                %s
+                """.formatted(fullName, link, minutes(ttl), SIGNATURE);
+        String html = page("Confirmez votre nouvelle adresse",
+                "<p>Bonjour " + esc(fullName) + ",</p>"
+                        + "<p>Pour utiliser cette adresse avec votre compte FMS :</p>"
+                        + button(link, "Confirmer cette adresse")
+                        + "<p class=\"muted\">Le lien est valable " + minutes(ttl) + ". Si vous n'avez rien demandé,"
+                        + " ignorez ce message.</p>");
+        return new EmailMessage(EMAIL_CHANGE, to, "Confirmez votre nouvelle adresse — FMS", text, html);
+    }
+
+    /** Sent to the OLD address once the change is done. */
+    public EmailMessage emailChanged(String to, String fullName, String newEmail) {
+        String text = """
+                Bonjour %s,
+
+                L'adresse de connexion de votre compte FMS est désormais %s.
+                Si vous n'êtes pas à l'origine de ce changement, contactez Global Underscore sans attendre.
+
+                %s
+                """.formatted(fullName, newEmail, SIGNATURE);
+        String html = page("Adresse e-mail changée",
+                "<p>Bonjour " + esc(fullName) + ",</p>"
+                        + "<p>L'adresse de connexion de votre compte FMS est désormais <strong>" + esc(newEmail)
+                        + "</strong>.</p>"
+                        + "<p class=\"muted\">Si vous n'êtes pas à l'origine de ce changement, contactez Global"
+                        + " Underscore sans attendre.</p>");
+        return new EmailMessage(EMAIL_CHANGED, to, "Votre adresse e-mail a été changée — FMS", text, html);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private EmailMessage code(String kind, String to, String fullName, String code, Duration ttl, String subject,
@@ -205,6 +274,9 @@ public class EmailTemplates {
 
     private static String hours(Duration d) {
         long h = d.toHours();
+        if (h >= 48 && h % 24 == 0) {
+            return h / 24 + " jours";
+        }
         return h <= 1 ? "1 heure" : h + " heures";
     }
 

@@ -12,14 +12,14 @@ import java.util.Map;
 /**
  * Résultat d'exploitation d'une période (instructions §18) — méthode :
  * <ul>
- *   <li><b>recettes d'exploitation</b> = transactions des catégories d'entrée de nature « exploitation » (versements,
+ *   <li><b>Recettes d'exploitation</b> = transactions des catégories d'entrée de nature « exploitation » (versements,
  *       locations, excédents de caisse, autres recettes), contre-passations déduites ;</li>
  *   <li><b>+ manquants récupérés sur salaire</b> (bulletins validés ou payés de la période) : versements dus et
  *       finalement encaissés par retenue ;</li>
- *   <li><b>charges d'exploitation</b> = transactions des catégories de sortie de nature « exploitation » (carburant,
+ *   <li><b>Charges d'exploitation</b> = transactions des catégories de sortie de nature « exploitation » (carburant,
  *       entretien, assurance, frais…) contre-passations déduites, <b>+ coût employeur</b> des bulletins validés ou
  *       payés de la période (salaire brut et charges patronales) ;</li>
- *   <li>exclus : virements internes, financement (emprunts, apports, prélèvements), investissement (achat et vente
+ *   <li>Exclus : virements internes, financement (emprunts, apports, prélèvements), investissement (achat et vente
  *       de véhicules), charges financières (intérêts, assurance emprunteur), mouvements des comptes chauffeurs
  *       (avances), et les sorties de paie de la trésorerie (déjà comptées par le coût employeur).</li>
  * </ul>
@@ -54,19 +54,6 @@ public record OperatingResult(long revenue, long shortageRecovered, long operati
     public static OperatingResult of(Collection<FinancialTransaction> transactions,
                                      Map<Long, TransactionDirection> categoryDirection,
                                      Collection<Payslip> payslips) {
-        long revenue = 0;
-        long expenses = 0;
-        for (FinancialTransaction t : transactions) {
-            if (t.nature() != TransactionNature.OPERATING) {
-                continue;
-            }
-            TransactionDirection categoryWay = categoryDirection.getOrDefault(t.categoryId(), t.direction());
-            if (categoryWay == TransactionDirection.INFLOW) {
-                revenue += t.signedMinor();
-            } else {
-                expenses -= t.signedMinor();
-            }
-        }
         long payroll = 0;
         long recovered = 0;
         for (Payslip p : payslips) {
@@ -75,6 +62,30 @@ public record OperatingResult(long revenue, long shortageRecovered, long operati
                 recovered += p.shortageRecovered() == null ? 0 : p.shortageRecovered().minor();
             }
         }
-        return new OperatingResult(revenue, recovered, expenses, payroll);
+        return ofTotals(transactions.stream().map(TransactionTotal::of).toList(), categoryDirection, payroll, recovered);
+    }
+
+    /**
+     * Même méthode à partir de totaux regroupés par la base.
+     *
+     * @param payrollCost       coût employeur des bulletins validés ou payés des mois de la période
+     * @param shortageRecovered manquants retenus sur ces bulletins
+     */
+    public static OperatingResult ofTotals(Collection<TransactionTotal> totals,
+                                           Map<Long, TransactionDirection> categoryDirection,
+                                           long payrollCost, long shortageRecovered) {
+        long revenue = 0;
+        long expenses = 0;
+        for (TransactionTotal t : totals) {
+            if (t.nature() != TransactionNature.OPERATING) {
+                continue;
+            }
+            if (t.categoryDirection(categoryDirection) == TransactionDirection.INFLOW) {
+                revenue += t.signedMinor();
+            } else {
+                expenses -= t.signedMinor();
+            }
+        }
+        return new OperatingResult(revenue, shortageRecovered, expenses, payrollCost);
     }
 }
