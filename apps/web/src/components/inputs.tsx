@@ -12,7 +12,7 @@ const groupFormatter = (value: number | string | undefined) => {
 };
 
 const groupParser = (value: string | undefined) => {
-    const cleaned = (value ?? "").replace(/[\s  ]/g, "").replace(",", ".").replace(/[^\d.]/g, "");
+    const cleaned = (value ?? "").replace(/[\s  ]/g, "").replace(",", ".").replace(/[^\d.]/g, "");
     return cleaned === "" ? (null as unknown as number) : Number(cleaned);
 };
 
@@ -49,7 +49,7 @@ interface NumberProps {
  * Amount in the organisation currency. The value exchanged with the form is in MINOR units (as the API), the input
  * shows major units with the currency precision.
  */
-export function MoneyInput({ value, onChange, onBlur, disabled, id }: NumberProps) {
+export function MoneyInput({ value, onChange, onBlur, disabled, id, min = 0 }: NumberProps & { min?: number }) {
     const { me } = useSession();
     const currency = me?.organisation.currency ?? "XAF";
     const digits = me?.organisation.currencyDigits ?? 0;
@@ -60,7 +60,7 @@ export function MoneyInput({ value, onChange, onBlur, disabled, id }: NumberProp
             onChange={(v) => onChange(toMinor(v, digits))}
             onBlur={onBlur}
             disabled={disabled}
-            min={0}
+            min={min}
             precision={digits}
             formatter={groupFormatter}
             parser={groupParser}

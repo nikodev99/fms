@@ -23,6 +23,9 @@ import {AccountsPage} from "@/features/treasury/AccountsPage.tsx";
 import {CollectionsPage} from "@/features/collections/CollectionsPage.tsx";
 import {CashPage} from "@/features/cash/CashPage.tsx";
 import {TransactionsPage} from "@/features/treasury/TransactionsPage.tsx";
+import {PayrollPage} from "@/features/payroll/PayrollPage.tsx";
+import {LoansPage} from "@/features/loans/LoansPage.tsx";
+import {DashboardPage} from "@/features/dashboard/DashboardPage.tsx";
 
 /** Validates search params with zod; invalid values are dropped instead of crashing the page. */
 function searchOf<T extends z.ZodType<object>>(schema: T) {
@@ -104,6 +107,12 @@ function comingSoon<P extends string>(path: P, labelKey: string) {
     });
 }
 
+const dashboardRoute = createRoute({
+    getParentRoute: () => appLayout,
+    path: "/",
+    component: DashboardPage,
+});
+
 /** Filters live in the URL: shareable, kept on reload, typed and validated. */
 const vehiclesRoute = createRoute({
     getParentRoute: () => appLayout,
@@ -168,6 +177,19 @@ const accountsRoute = createRoute({
     component: AccountsPage,
 });
 
+const payrollRoute = createRoute({
+    getParentRoute: () => appLayout,
+    path: "/payroll",
+    validateSearch: searchOf(z.object({ tab: z.enum(["advances"]).optional() })),
+    component: PayrollPage,
+});
+
+const loansRoute = createRoute({
+    getParentRoute: () => appLayout,
+    path: "/loans",
+    component: LoansPage,
+});
+
 const settingsRoute = createRoute({
     getParentRoute: () => appLayout,
     path: "/settings",
@@ -193,7 +215,7 @@ const routeTree = rootRoute.addChildren([
         createRoute({ getParentRoute: () => onboardingLayout, path: "/abonnement/en-attente", component: PendingPage }),
     ]),
     appLayout.addChildren([
-        comingSoon("/", "nav.dashboard"),
+        dashboardRoute,
         cashRoute,
         collectionsRoute,
         transactionsRoute,
@@ -202,8 +224,8 @@ const routeTree = rootRoute.addChildren([
         maintenanceRoute,
         documentsRoute,
         accountsRoute,
-        comingSoon("/payroll", "nav.payroll"),
-        comingSoon("/loans", "nav.loans"),
+        payrollRoute,
+        loansRoute,
         comingSoon("/reports", "nav.reports"),
         settingsRoute,
     ]),

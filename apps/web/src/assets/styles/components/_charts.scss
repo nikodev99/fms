@@ -1,0 +1,150 @@
+@use "../abstracts" as *;
+
+// Charts drawn in SVG (ADR SaaS-007). Series colours: the validated reference palette (dataviz), stepped for the dark
+// surface; text stays in the text inks, the grid stays recessive.
+
+:root {
+  --fms-series-received: #257de0;
+  --fms-series-expected: #f47230;
+  --fms-series-in: #00b894;
+  --fms-series-out: #f47230;
+  --fms-series-positive: #257de0;
+  --fms-series-negative: #ec4647;
+}
+
+:root[data-theme="dark"] {
+  --fms-series-received: #338ced;
+  --fms-series-expected: #e76624;
+  --fms-series-in: #00a888;
+  --fms-series-out: #e76624;
+  --fms-series-positive: #338ced;
+  --fms-series-negative: #eb6263;
+}
+
+.fms-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fms-chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fms-chart-legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ant-color-text-secondary);
+
+  i {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    margin-right: 6px;
+    vertical-align: -1px;
+  }
+}
+
+.fms-chart-plot {
+  position: relative;
+}
+
+.fms-chart-grid {
+  stroke: $line;
+  stroke-width: 1;
+}
+
+.fms-chart-baseline {
+  stroke: $line-strong;
+  stroke-width: 1;
+}
+
+.fms-chart-tick {
+  font-size: 11px;
+  fill: var(--ant-color-text-tertiary, #8c8c8c);
+}
+
+.fms-chart-hover {
+  fill: var(--ant-color-fill-tertiary, rgba(127, 127, 127, 0.08));
+}
+
+.fms-chart-tooltip {
+  position: absolute;
+  top: 4px;
+  pointer-events: none;
+  min-width: 170px;
+  padding: 8px 10px;
+  border-radius: $radius;
+  background: var(--ant-color-bg-elevated, #fff);
+  box-shadow: var(--ant-box-shadow-secondary, 0 4px 12px rgba(0, 0, 0, 0.12));
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: nowrap;
+  z-index: 2;
+
+  i {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    margin-right: 6px;
+  }
+}
+
+// Dashboard (ADR SaaS-007): sections in a responsive grid of cards; tables in wider cards.
+.fms-dashboard-grid-wide {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(560px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.fms-dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.fms-dashboard-section {
+  margin: 8px 0 12px;
+}
+
+.fms-meter {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ant-color-fill-secondary, rgba(127, 127, 127, 0.12));
+  overflow: hidden;
+
+  > span {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--fms-series-received);
+  }
+}
+
+.fms-figure-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+}
+
+.fms-dashboard-grid > *,
+.fms-dashboard-grid-wide > *,
+.fms-chart-plot {
+  min-width: 0;
+}
