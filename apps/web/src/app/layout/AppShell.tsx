@@ -1,36 +1,25 @@
 import { Button, Dropdown, Layout, Menu, Tag, Tooltip, Typography, type MenuProps } from "antd";
-import {
-    DesktopOutlined,
-    MenuFoldOutlined,
-    MenuUnfoldOutlined,
-    MoonOutlined,
-    SunOutlined,
-} from "@ant-design/icons";
-import { Outlet, useRouter, useRouterState } from "@tanstack/react-router";
-import { NAV_ITEMS, SECTIONS, navItemFor, type NavItem } from "../navigation";
+import { MenuFoldOutlined, MenuUnfoldOutlined } from "@ant-design/icons";
+import { Link, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
+import { NAV_ITEMS, SECTIONS, navItemFor, visibleItems, type NavItem } from "../navigation";
 import { useSidebarCollapse } from "../useSidebarCollapse";
 import { useThemeMode, type ThemeMode } from "../theme";
 import { SubscriptionBadge } from "./SubscriptionBadge";
-import { UserMenu } from "./UserMenu";
+import { SidebarUser, UserMenu } from "./UserMenu";
+import { THEME_ICONS } from "./themeIcons";
 import { SubscriptionGate } from "../SubscriptionGate";
 import { useRequireSession } from "../useRequireSession";
-import { t } from "@/i18n/t.ts";
+import { t } from "@/i18n/t";
 import { Logo } from "./Logo";
-import {useSession} from "@/lib/session.ts";
-import {IdleWarning} from "@/app/layout/IdleWarning.tsx";
-import {AlertBanner, AlertBell, AlertGate} from "@/features/alerts/AlertCenter.tsx";
+import { IdleWarning } from "./IdleWarning";
+import { useSession } from "@/lib/session";
+import { AlertBanner, AlertBell, AlertGate } from "@/features/alerts/AlertCenter";
 
 const { Sider, Header, Content } = Layout;
 
 function toMenuItem(item: NavItem): NonNullable<MenuProps["items"]>[number] {
     return { key: item.id, icon: item.icon, label: t(item.labelKey) };
 }
-
-const THEME_ICONS: Record<ThemeMode, React.ReactNode> = {
-    light: <SunOutlined />,
-    dark: <MoonOutlined />,
-    system: <DesktopOutlined />,
-};
 
 /** Sidebar widths (px), expanded and collapsed to icons; the main area is offset by the same amount. */
 const SIDER_WIDTH = 232;
@@ -42,22 +31,26 @@ export function AppShell() {
     const router = useRouter();
     const pathname = useRouterState({ select: (s) => s.location.pathname });
     const current = navItemFor(pathname);
-    const { collapsed, toggle, onBreakpoint } = useSidebarCollapse();
+    const { collapsed, narrow, toggle, close, onBreakpoint } = useSidebarCollapse();
+    const items = visibleItems(me?.role);
     const { mode, setMode } = useThemeMode();
 
     const mainItems: MenuProps["items"] = SECTIONS.map((section) => ({
         type: "group" as const,
         key: section,
         label: collapsed ? null : t(section),
-        children: NAV_ITEMS.filter((i) => i.section === section).map(toMenuItem),
+        children: items.filter((i) => i.section === section).map(toMenuItem),
     }));
-    const footerItems: MenuProps["items"] = NAV_ITEMS.filter((i) => i.section === "footer").map(toMenuItem);
+    const footerItems: MenuProps["items"] = items.filter((i) => i.section === "footer").map(toMenuItem);
+    // on a narrow window the open menu lies over the page: a choice folds it
+    const overlay = narrow && !collapsed;
 
     const go: MenuProps["onClick"] = ({ key }) => {
         const target = NAV_ITEMS.find((i) => i.id === key);
         if (target && target.path !== pathname) {
             router.history.push(target.path);
         }
+        if (narrow) close();
     };
 
     const selected = current ? [current.id] : [];
@@ -84,7 +77,9 @@ export function AppShell() {
                 onBreakpoint={onBreakpoint}
             >
                 <div className="fms-sider-inner">
-                    <Logo collapsed={collapsed} />
+                    <Link to="/" className="fms-logo-link" aria-label={t("nav.dashboard")} onClick={() => narrow && close()}>
+                        <Logo collapsed={collapsed} />
+                    </Link>
                     <Menu
                         className="fms-sider-menu"
                         theme="dark"
@@ -101,11 +96,13 @@ export function AppShell() {
                         selectedKeys={selected}
                         onClick={go}
                     />
+                    <SidebarUser collapsed={collapsed} onNavigate={() => narrow && close()} />
                 </div>
             </Sider>
+            {overlay && <div className="fms-sider-backdrop" onClick={close} aria-hidden />}
 
             {/* The sidebar is fixed (out of the flow): the page keeps its width free with this margin. */}
-            <Layout className="fms-main" style={{ marginInlineStart: collapsed ? SIDER_COLLAPSED : SIDER_WIDTH }}>
+            <Layout className="fms-main" style={{ marginInlineStart: collapsed || narrow ? SIDER_COLLAPSED : SIDER_WIDTH }}>
                 <Header className="fms-header">
                     <Tooltip title={collapsed ? t("shell.expand") : t("shell.collapse")}>
                         <Button
@@ -118,14 +115,17 @@ export function AppShell() {
                     <Typography.Title level={4} className="fms-page-title">
                         {current ? t(current.labelKey) : ""}
                     </Typography.Title>
+                    {/* on a phone the theme and the user menu move to the sidebar (SidebarUser) */}
                     <div className="fms-header-right">
-                        <SubscriptionBadge />
+                        <span className="fms-header-wide"><SubscriptionBadge /></span>
                         <AlertBell />
-                        <Dropdown menu={themeMenu} trigger={["click"]}>
-                            <Button type="text" aria-label={t("theme.label")} icon={THEME_ICONS[mode]} />
-                        </Dropdown>
-                        {import.meta.env.DEV && <Tag className="fms-env-tag">DEV</Tag>}
-                        <UserMenu />
+                        <span className="fms-header-wide">
+              <Dropdown menu={themeMenu} trigger={["click"]}>
+                <Button type="text" aria-label={t("theme.label")} icon={THEME_ICONS[mode]} />
+              </Dropdown>
+            </span>
+                        {import.meta.env.DEV && <Tag className="fms-env-tag fms-header-wide">DEV</Tag>}
+                        <span className="fms-header-wide"><UserMenu /></span>
                     </div>
                 </Header>
                 <Content className="fms-content">

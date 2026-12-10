@@ -1,7 +1,7 @@
 @use "../abstracts" as *;
 
-// Charts drawn in SVG (ADR SaaS-007). Series colours: the validated reference palette (dataviz), stepped for the dark
-// surface; text stays in the text inks, the grid stays recessive.
+// Charts of the dashboard (@ant-design/plots, ADR SaaS-008). Series colours: the validated reference palette (dataviz),
+// stepped for the dark surface; the charts read them at run time. Text stays in the text inks.
 
 :root {
   --fms-series-received: #257de0;
@@ -35,100 +35,48 @@
   flex-wrap: wrap;
 }
 
-.fms-chart-legend {
-  display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
-  font-size: 12px;
-  color: var(--ant-color-text-secondary);
-
-  i {
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    border-radius: 3px;
-    margin-right: 6px;
-    vertical-align: -1px;
-  }
-}
-
-.fms-chart-plot {
-  position: relative;
-}
-
-.fms-chart-grid {
-  stroke: $line;
-  stroke-width: 1;
-}
-
-.fms-chart-baseline {
-  stroke: $line-strong;
-  stroke-width: 1;
-}
-
-.fms-chart-tick {
-  font-size: 11px;
-  fill: var(--ant-color-text-tertiary, #8c8c8c);
-}
-
-.fms-chart-hover {
-  fill: var(--ant-color-fill-tertiary, rgba(127, 127, 127, 0.08));
-}
-
-.fms-chart-tooltip {
-  position: absolute;
-  top: 4px;
-  pointer-events: none;
-  min-width: 170px;
-  padding: 8px 10px;
-  border-radius: $radius;
-  background: var(--ant-color-bg-elevated, #fff);
-  box-shadow: var(--ant-box-shadow-secondary, 0 4px 12px rgba(0, 0, 0, 0.12));
-  font-size: 12px;
-  line-height: 1.6;
-  white-space: nowrap;
-  z-index: 2;
-
-  i {
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-    margin-right: 6px;
-  }
-}
-
-// Dashboard (ADR SaaS-007): sections in a responsive grid of cards; tables in wider cards.
+// Dashboard: sections in a responsive grid of cards; tables in wider cards. One column on a phone.
 .fms-dashboard-grid-wide {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(560px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+// Tables of vehicles and drivers: side by side only on a wide screen
+.fms-dashboard-grid-tables {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(640px, 100%), 1fr));
   gap: 16px;
   margin-bottom: 16px;
 }
 
 .fms-dashboard-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
   gap: 16px;
   margin-bottom: 16px;
 }
 
-.fms-dashboard-section {
-  margin: 8px 0 12px;
+// The four figure cards of the month (result, cash flow, accounts, obligations): one per row on a phone, two on a
+// tablet, the four on one row on a large screen
+.fms-dashboard-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+
+  @media (max-width: $bp-large) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @include below($bp-tablet) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
-.fms-meter {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--ant-color-fill-secondary, rgba(127, 127, 127, 0.12));
-  overflow: hidden;
-
-  > span {
-    display: block;
-    height: 100%;
-    border-radius: 3px;
-    background: var(--fms-series-received);
-  }
+.fms-dashboard-section {
+  margin: 8px 0 12px;
 }
 
 .fms-figure-list {
@@ -144,7 +92,80 @@
 }
 
 .fms-dashboard-grid > *,
-.fms-dashboard-grid-wide > *,
-.fms-chart-plot {
+.fms-dashboard-grid-4 > *,
+.fms-dashboard-grid-tables > *,
+.fms-dashboard-grid-wide > * {
   min-width: 0;
+}
+
+// Alerts beside the categories: a plain list, one line each, scrolled past the height of the chart
+.fms-dashboard-alerts .ant-card-body {
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.fms-alert-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li + li {
+    border-top: 1px solid $line;
+  }
+}
+
+.fms-alert-line {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 8px;
+  width: 100%;
+  padding: 7px 12px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: rgba(127, 127, 127, 0.08);
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+.fms-alert-line-icon {
+  grid-row: span 2;
+  margin-top: 3px;
+
+  &.is-critical {
+    color: #c62828;
+  }
+
+  &.is-warning {
+    color: #b7791f;
+  }
+
+  &.is-info {
+    color: #1d5bb8;
+  }
+}
+
+.fms-alert-line-title,
+.fms-alert-line-detail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fms-alert-line-title {
+  font-weight: 500;
+}
+
+.fms-alert-line-detail {
+  font-size: 12px;
+  @include muted(0.65);
 }

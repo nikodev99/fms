@@ -24,6 +24,9 @@ export interface Payslip {
     payScheme: PayScheme;
     commissionBp: number | null;
     fixedSalary: number | null;
+    /** Days paid in fixed salary out of monthDays (pro rata in the month of the start date or of the hiring). */
+    fixedDays: number;
+    monthDays: number;
     collectionsBase: number;
     fixedPart: number;
     commission: number;

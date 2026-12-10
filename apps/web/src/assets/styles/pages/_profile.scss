@@ -1,0 +1,29 @@
+@use "../abstracts" as *;
+
+// Profile (ADR SaaS-008): identity, e-mail and password side by side, then the devices and the activity.
+.fms-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+  align-items: start;
+
+  > * {
+    min-width: 0;
+  }
+}
+
+// devices and activity, under the grid
+.fms-panel > .fms-profile-card {
+  margin-bottom: 16px;
+
+  &:last-child {
+    margin-bottom: 0;
+  }
+}
+
+// Role choice of the invitation: one line of help under each role
+.fms-role-choice .ant-radio-wrapper {
+  align-items: flex-start;
+  margin-bottom: 4px;
+}

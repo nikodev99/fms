@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@ant-design/icons": "6.x",
+    "@ant-design/plots": "^2.6.8",
     "@hookform/resolvers": "^7.0.10",
     "@tanstack/react-query": "^5.108.4",
     "@tanstack/react-router": "^1.170.46",

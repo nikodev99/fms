@@ -131,3 +131,44 @@
 .fms-nowrap {
   white-space: nowrap;
 }
+
+// Count of notes and coins at a cash closing: notes and coins side by side, stacked on a phone
+.fms-count {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 24px;
+
+  @include below($bp-phone) {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+
+.fms-count__head,
+.fms-count__row {
+  display: grid;
+  grid-template-columns: 84px 1fr 96px;
+  gap: 8px;
+  align-items: center;
+}
+
+.fms-count__head {
+  @include overline;
+  @include muted(0.6);
+  padding-bottom: 4px;
+  border-bottom: 1px solid $line;
+  margin-bottom: 4px;
+
+  span:last-child {
+    text-align: right;
+  }
+}
+
+.fms-count__row {
+  padding: 3px 0;
+}
+
+.fms-count__amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

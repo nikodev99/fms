@@ -147,7 +147,24 @@ export interface Closing {
     reopenedAt: string | null;
     /** Last closing in force of its account: the only one that can be reopened (owner). */
     canReopen: boolean;
+    /** Notes and coins counted (cash accounts); empty when the closing was not counted. */
+    count: CountView[];
     currency: string;
+}
+
+export type DenominationKind = "NOTE" | "COIN";
+
+export interface Denomination {
+    kind: DenominationKind;
+    value: number;
+}
+
+export interface CountLine extends Denomination {
+    quantity: number;
+}
+
+export interface CountView extends CountLine {
+    amount: number;
 }
 
 export type ClosingState = "NOT_STARTED" | "DUE" | "RUNNING";
@@ -170,6 +187,12 @@ export interface ClosingRow {
     late: number;
     pendingPoints: number;
     last: Closing | null;
+    /** Cash account whose currency has a known range of notes and coins. */
+    countable: boolean;
+    /** The last closing was not counted: this one must be (one uncounted closing is tolerated, not two in a row). */
+    countRequired: boolean;
+    /** Notes then coins, largest first. */
+    denominations: Denomination[];
     currency: string;
 }
 
@@ -178,6 +201,8 @@ export interface CloseRequest {
     periodEnd: string;
     actual: number | null;
     explanation: string | null;
+    /** Quantities counted (zeros left out); empty without a count. */
+    count: CountLine[];
 }
 
 export interface PaymentRequest {

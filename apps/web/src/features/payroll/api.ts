@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, post, put } from "@/lib/api.ts";
-import { invalidateTreasury } from "@/lib/fleetQueries.ts";
+import { api, post, put } from "@/lib/api";
+import { invalidateTreasury } from "@/lib/fleetQueries";
 import type { Transaction } from "../treasury/types";
 import type { AdvanceRequest, Payroll, Payslip, PayslipRequest, SalaryPaymentRequest } from "./types";
 
@@ -23,11 +23,12 @@ function usePayrollMutation<V, R>(fn: (v: V) => Promise<R>) {
 }
 
 export const usePreparePayroll = () => usePayrollMutation((period: string) => post<Payroll>("/api/payroll/prepare", { period }));
-export const useRecomputePayroll = () => usePayrollMutation((period: string) => post<Payroll>("/api/payroll/recompute", { period }));
 export const useSavePayslip = () =>
     usePayrollMutation(({ id, request }: { id: number; request: PayslipRequest }) => put<Payslip>(`/api/payroll/${id}`, request));
-export const useRecomputePayslip = () => usePayrollMutation((id: number) => post<Payslip>(`/api/payroll/${id}/recompute`, {}));
-export const useValidatePayslip = () => usePayrollMutation((id: number) => post<Payslip>(`/api/payroll/${id}/validate`, {}));
+/** The figures confirmed on the screen: refused by the server if they are no longer those of now. */
+export const useValidatePayslip = () =>
+    usePayrollMutation(({ id, expectedGross, expectedNetPayable }: { id: number; expectedGross: number; expectedNetPayable: number }) =>
+        post<Payslip>(`/api/payroll/${id}/validate`, { expectedGross, expectedNetPayable }));
 export const usePayPayslip = () =>
     usePayrollMutation(({ id, request }: { id: number; request: SalaryPaymentRequest }) =>
         post<Payslip>(`/api/payroll/${id}/pay`, request));

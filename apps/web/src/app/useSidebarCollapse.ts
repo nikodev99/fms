@@ -13,7 +13,8 @@ function readStored(): boolean {
 /**
  * Same behaviour as the desktop sidebar: collapses to icons automatically when the window is narrow, with a
  * manual toggle. On a wide window the manual choice is remembered; on a narrow one the toggle only opens the
- * menu temporarily, and it folds back when the width changes again.
+ * menu temporarily, over the page (the page keeps its width), and it folds back after a choice, a tap beside it or
+ * a change of width.
  */
 export function useSidebarCollapse() {
     const [manualCollapsed, setManualCollapsed] = useState(readStored);
@@ -41,5 +42,8 @@ export function useSidebarCollapse() {
         setExpandedWhileNarrow(false);
     };
 
-    return { collapsed, toggle, onBreakpoint };
+    /** Folds the menu opened over the page on a narrow window (after a choice in it, or a tap beside it). */
+    const close = () => setExpandedWhileNarrow(false);
+
+    return { collapsed, narrow, toggle, close, onBreakpoint };
 }

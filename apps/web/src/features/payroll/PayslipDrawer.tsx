@@ -4,9 +4,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Alert, App, Button, Col, Descriptions, Divider, Drawer, Form, Input, Row, Space, Table, Typography } from "antd";
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckOutlined, CloseCircleOutlined, DollarOutlined, ReloadOutlined, RollbackOutlined } from "@ant-design/icons";
+import { CheckOutlined, CloseCircleOutlined, DollarOutlined, RollbackOutlined } from "@ant-design/icons";
 import {
-    fetchPayslip, useCancelPayslip, usePayPayslip, useRecomputePayslip, useReverseSalaryPayment, useSavePayslip, useValidatePayslip,
+    fetchPayslip, useCancelPayslip, usePayPayslip, useReverseSalaryPayment, useSavePayslip, useValidatePayslip,
 } from "./api";
 import type { Payslip, PayslipLine } from "./types";
 import { PayslipStatusTag, monthLabel } from "./PayslipStatusTag";
@@ -45,7 +45,6 @@ export function PayslipDrawer({ payslip, onClose }: { payslip: Payslip | null; o
     const prepare = useModuleAccess("PAYROLL");
     const control = useModuleAccess("PAYROLL_CONTROL");
     const save = useSavePayslip();
-    const recompute = useRecomputePayslip();
     const validate = useValidatePayslip();
     const pay = usePayPayslip();
     const reversePayment = useReverseSalaryPayment();
@@ -103,26 +102,15 @@ export function PayslipDrawer({ payslip, onClose }: { payslip: Payslip | null; o
         }
     });
 
-    const run = async (action: () => Promise<Payslip>, done: string) => {
-        setErrors([]);
-        try {
-            const updated = await action();
-            setCurrent(updated);
-            void message.success(done);
-        } catch (error) {
-            setErrors([errorMessage(error)]);
-        }
-    };
-
     const confirmValidate = () => {
         modal.confirm({
             title: t("payroll.validate.title", p.driverName),
-            content: t("payroll.validate.text", money(p.netPayable)),
+            content: t("payroll.validate.confirm", monthLabel(p.period), money(p.gross), money(p.netPayable)),
             okText: t("payroll.validate"),
             onOk: async () => {
                 setErrors([]);
                 try {
-                    setCurrent(await validate.mutateAsync(p.id));
+                    setCurrent(await validate.mutateAsync({ id: p.id, expectedGross: p.gross, expectedNetPayable: p.netPayable }));
                     void message.success(t("payroll.validated"));
                 } catch (error) {
                     setErrors([errorMessage(error)]);
@@ -158,8 +146,6 @@ export function PayslipDrawer({ payslip, onClose }: { payslip: Payslip | null; o
                 <Button onClick={onClose}>{t("common.close")}</Button>
                 {editable && (
                     <>
-                        <Button icon={<ReloadOutlined />} loading={recompute.isPending}
-                                onClick={() => void run(() => recompute.mutateAsync(p.id), t("payroll.recomputedOne"))}>{t("payroll.saveDraft")}</Button>
                         <Button loading={save.isPending} onClick={() => void submit()}>{t("common.save")}</Button>
                     </>
                 )}
@@ -179,6 +165,7 @@ export function PayslipDrawer({ payslip, onClose }: { payslip: Payslip | null; o
         <Drawer open={payslip !== null} onClose={onClose} size={720} destroyOnHidden footer={footer}
                 title={<Space>{p.driverName}<Typography.Text type="secondary">{monthLabel(p.period)}</Typography.Text><PayslipStatusTag status={p.status} /></Space>}>
             {errors.map((e) => <Alert key={e} type="error" showIcon style={{ marginBottom: 12 }} title={e} />)}
+            {draft && <Alert type="info" showIcon style={{ marginBottom: 12 }} title={t("payroll.draft.live")} />}
             {p.warnings.map((w) => <Alert key={w} type="warning" showIcon style={{ marginBottom: 12 }} title={t(w)} />)}
             {p.status === "CANCELLED" && p.cancelReason && (
                 <Alert type="info" showIcon style={{ marginBottom: 12 }} title={t("payroll.cancelledBecause", p.cancelReason)} />
@@ -190,7 +177,14 @@ export function PayslipDrawer({ payslip, onClose }: { payslip: Payslip | null; o
                     {p.commissionBp !== null && ` · ${percent(p.commissionBp)}`}
                 </Descriptions.Item>
                 {p.commissionBp !== null && <Descriptions.Item label={t("payroll.base")}>{money(p.collectionsBase)}</Descriptions.Item>}
-                {p.fixedPart !== 0 && <Descriptions.Item label={t("payroll.fixed")}>{money(p.fixedPart)}</Descriptions.Item>}
+                {(p.fixedPart !== 0 || p.fixedDays < p.monthDays) && p.fixedSalary !== null && (
+                    <Descriptions.Item label={t("payroll.fixed")}>
+                        {money(p.fixedPart)}
+                        {p.fixedDays < p.monthDays && (
+                            <Typography.Text type="secondary"> · {t("payroll.fixed.prorata", money(p.fixedSalary), p.fixedDays, p.monthDays)}</Typography.Text>
+                        )}
+                    </Descriptions.Item>
+                )}
                 {p.commissionBp !== null && <Descriptions.Item label={t("payroll.commission")}>{money(p.commission)}</Descriptions.Item>}
                 {p.adjustment !== 0 && (
                     <Descriptions.Item label={t("payroll.adjustment")}>{money(p.adjustment)} — {p.adjustmentReason}</Descriptions.Item>

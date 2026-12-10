@@ -4,6 +4,18 @@ import { AppShell } from "./layout/AppShell";
 import { VehiclesPage } from "../features/vehicles/VehiclesPage";
 import { ComingSoonPage } from "../features/placeholder/ComingSoonPage";
 import { VEHICLE_STATUSES } from "../features/vehicles/types";
+import { DriversPage } from "../features/drivers/DriversPage";
+import { DRIVER_STATUSES } from "../features/drivers/types";
+import { MaintenancePage } from "../features/maintenance/MaintenancePage";
+import { DocumentsPage } from "../features/docs/DocumentsPage";
+import { AccountsPage } from "../features/treasury/AccountsPage";
+import { TransactionsPage } from "../features/treasury/TransactionsPage";
+import { CashPage } from "../features/cash/CashPage";
+import { CollectionsPage } from "../features/collections/CollectionsPage";
+import { DashboardPage } from "../features/dashboard/DashboardPage";
+import { PayrollPage } from "../features/payroll/PayrollPage";
+import { LoansPage } from "../features/loans/LoansPage";
+import { DOCUMENT_STATUSES } from "../features/docs/types";
 import { AuthLayout } from "../features/auth/AuthLayout";
 import { LoginPage } from "../features/auth/LoginPage";
 import { SignupPage } from "../features/auth/SignupPage";
@@ -12,20 +24,12 @@ import { ForgotPasswordPage, ResetPasswordPage } from "../features/auth/Password
 import { OnboardingLayout, PendingPage } from "../features/onboarding/OnboardingLayout";
 import { ChoosePlanPage } from "../features/onboarding/ChoosePlanPage";
 import { PaymentPage } from "../features/onboarding/PaymentPage";
-import { SETTINGS_TABS, SettingsPage } from "@/features/settings/SettingsPage";
-import {getSession, restoreSession, signOutReason} from "@/lib/session";
-import {DRIVER_STATUSES} from "@/features/drivers/types.ts";
-import {DriversPage} from "@/features/drivers/DriversPage.tsx";
-import {MaintenancePage} from "@/features/maintenance/MaintenancePage.tsx";
-import {DocumentsPage} from "@/features/docs/DocumentsPage.tsx";
-import {DOCUMENT_STATUSES} from "@/features/docs/types.ts";
-import {AccountsPage} from "@/features/treasury/AccountsPage.tsx";
-import {CollectionsPage} from "@/features/collections/CollectionsPage.tsx";
-import {CashPage} from "@/features/cash/CashPage.tsx";
-import {TransactionsPage} from "@/features/treasury/TransactionsPage.tsx";
-import {PayrollPage} from "@/features/payroll/PayrollPage.tsx";
-import {LoansPage} from "@/features/loans/LoansPage.tsx";
-import {DashboardPage} from "@/features/dashboard/DashboardPage.tsx";
+import { SETTINGS_TABS, SettingsPage } from "../features/settings/SettingsPage";
+import { TeamPage } from "../features/team/TeamPage";
+import { ProfilePage } from "../features/profile/ProfilePage";
+import { EmailConfirmPage } from "../features/profile/EmailConfirmPage";
+import { InvitationPage } from "../features/auth/InvitationPage";
+import { getSession, restoreSession, signOutReason } from "../lib/session";
 
 /** Validates search params with zod; invalid values are dropped instead of crashing the page. */
 function searchOf<T extends z.ZodType<object>>(schema: T) {
@@ -107,12 +111,6 @@ function comingSoon<P extends string>(path: P, labelKey: string) {
     });
 }
 
-const dashboardRoute = createRoute({
-    getParentRoute: () => appLayout,
-    path: "/",
-    component: DashboardPage,
-});
-
 /** Filters live in the URL: shareable, kept on reload, typed and validated. */
 const vehiclesRoute = createRoute({
     getParentRoute: () => appLayout,
@@ -177,6 +175,12 @@ const accountsRoute = createRoute({
     component: AccountsPage,
 });
 
+const dashboardRoute = createRoute({
+    getParentRoute: () => appLayout,
+    path: "/",
+    component: DashboardPage,
+});
+
 const payrollRoute = createRoute({
     getParentRoute: () => appLayout,
     path: "/payroll",
@@ -197,6 +201,20 @@ const settingsRoute = createRoute({
     component: SettingsPage,
 });
 
+// owner only: the others are sent back to the dashboard (the server answers 403 anyway)
+const teamRoute = createRoute({
+    getParentRoute: () => appLayout,
+    path: "/team",
+    beforeLoad: () => {
+        if (getSession().me?.role !== "OWNER") {
+            throw redirect({ to: "/" });
+        }
+    },
+    component: TeamPage,
+});
+
+const profileRoute = createRoute({ getParentRoute: () => appLayout, path: "/profile", component: ProfilePage });
+
 const routeTree = rootRoute.addChildren([
     publicLayout.addChildren([
         loginRoute,
@@ -208,6 +226,10 @@ const routeTree = rootRoute.addChildren([
             component: VerifyEmailPage }),
         createRoute({ getParentRoute: () => neutralLayout, path: "/mot-de-passe/nouveau", validateSearch: tokenSearch,
             component: ResetPasswordPage }),
+        createRoute({ getParentRoute: () => neutralLayout, path: "/invitation", validateSearch: tokenSearch,
+            component: InvitationPage }),
+        createRoute({ getParentRoute: () => neutralLayout, path: "/profil/email", validateSearch: tokenSearch,
+            component: EmailConfirmPage }),
     ]),
     onboardingLayout.addChildren([
         createRoute({ getParentRoute: () => onboardingLayout, path: "/abonnement/choisir", component: ChoosePlanPage }),
@@ -227,7 +249,9 @@ const routeTree = rootRoute.addChildren([
         payrollRoute,
         loansRoute,
         comingSoon("/reports", "nav.reports"),
+        teamRoute,
         settingsRoute,
+        profileRoute,
     ]),
 ]);
 

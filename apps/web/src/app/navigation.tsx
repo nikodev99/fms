@@ -13,7 +13,10 @@ import {
     SwapOutlined,
     TeamOutlined,
     ToolOutlined,
+    UserOutlined,
+    UsergroupAddOutlined,
 } from "@ant-design/icons";
+import type { Me } from "../lib/session";
 
 export type SectionKey = "nav.section.operations" | "nav.section.fleet" | "nav.section.finance" | "nav.section.analysis";
 
@@ -27,6 +30,10 @@ export interface NavItem {
     section: SectionKey | "footer";
     /** Built in this slice; the others show a "coming soon" page. */
     ready: boolean;
+    /** Only these roles see the entry (the server enforces the same rule). */
+    roles?: Me["role"][];
+    /** A page with a title but no entry in the sidebar (reached from the user menu). */
+    hidden?: boolean;
 }
 
 /** Mirror of the desktop AppRoutes: same entries, same order, same sections. */
@@ -47,7 +54,9 @@ export const NAV_ITEMS: NavItem[] = [
 
     { id: "reports", path: "/reports", labelKey: "nav.reports", icon: <BarChartOutlined />, section: "nav.section.analysis", ready: false },
 
+    { id: "team", path: "/team", labelKey: "nav.team", icon: <UsergroupAddOutlined />, section: "footer", ready: true, roles: ["OWNER"] },
     { id: "settings", path: "/settings", labelKey: "nav.settings", icon: <SettingOutlined />, section: "footer", ready: true },
+    { id: "profile", path: "/profile", labelKey: "nav.profile", icon: <UserOutlined />, section: "footer", ready: true, hidden: true },
 ];
 
 export const SECTIONS: SectionKey[] = [
@@ -56,6 +65,11 @@ export const SECTIONS: SectionKey[] = [
     "nav.section.finance",
     "nav.section.analysis",
 ];
+
+/** Entries of the sidebar for a role. */
+export function visibleItems(role: Me["role"] | undefined): NavItem[] {
+    return NAV_ITEMS.filter((i) => !i.hidden && (!i.roles || (role !== undefined && i.roles.includes(role))));
+}
 
 /** Nav entry for a pathname ("/vehicles/12" belongs to "vehicles"). */
 export function navItemFor(pathname: string): NavItem | undefined {

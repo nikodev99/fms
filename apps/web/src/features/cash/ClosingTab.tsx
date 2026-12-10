@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Alert, App, Button, Descriptions, Empty, Input, Modal, Space, Table, Tag, Tooltip, Typography, type TableColumnsType } from "antd";
+import { Alert, App, Button, Descriptions, Empty, Input, InputNumber, Modal, Space, Switch, Table, Tag, Tooltip, Typography, type TableColumnsType } from "antd";
 import { LockOutlined, UnlockOutlined } from "@ant-design/icons";
 import { useClose, useClosingHistory, useClosingRows, useReopen } from "../treasury/api";
-import type { Closing, ClosingRow } from "../treasury/types";
+import type { Closing, ClosingRow, CountLine, CountView, Denomination } from "../treasury/types";
 import { Amount } from "@/components/finance/Amount";
 import { Kpi, Kpis } from "@/components/finance/Kpi";
 import { ReasonModal } from "@/components/finance/ReasonModal";
@@ -115,6 +115,7 @@ export function ClosingTab() {
             <Table<Closing> rowKey="id" size="small" columns={historyColumns} dataSource={history.data ?? []}
                             loading={history.isPending} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 1000 }}
                             rowClassName={(c) => (c.status === "REOPENED" ? "fms-row-muted" : "")}
+                            expandable={{ rowExpandable: (c) => c.count.length > 0, expandedRowRender: (c) => <CountDetail closing={c} /> }}
                             locale={{ emptyText: <Empty description={t("closing.history.empty")} /> }} />
             <CloseModal row={closing} onClose={() => setClosing(null)} />
             <ReasonModal open={reopening !== null} title={t("closing.reopen.title")}
@@ -125,17 +126,25 @@ export function ClosingTab() {
     );
 }
 
-/** Counted balance of the period; the difference (preview) is recorded on its last day once explained. */
+/**
+ * Counted balance of the period; the difference (preview) is recorded on its last day once explained. A cash account
+ * is counted note by note and coin by coin (the total is the counted balance); one closing without a count is
+ * tolerated, not two in a row. Closing asks for confirmation: it locks the period.
+ */
 function CloseModal({ row, onClose }: { row: ClosingRow | null; onClose: () => void }) {
-    const { message } = App.useApp();
+    const { message, modal } = App.useApp();
     const close = useClose();
     const [actual, setActual] = useState<number | null>(null);
+    const [counting, setCounting] = useState(true);
+    const [quantities, setQuantities] = useState<Record<string, number | null>>({});
     const [explanation, setExplanation] = useState("");
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
         if (row) {
             setActual(row.expected);
+            setCounting(row.countable);
+            setQuantities({});
             setExplanation("");
             setError(null);
         }
@@ -143,13 +152,20 @@ function CloseModal({ row, onClose }: { row: ClosingRow | null; onClose: () => v
 
     if (!row) return null;
     const expected = row.expected ?? 0;
-    const difference = actual === null ? 0 : actual - expected;
+    const counted = row.countable && counting;
+    const lines: CountLine[] = row.denominations
+        .map((d) => ({ ...d, quantity: quantities[key(d)] ?? 0 }))
+        .filter((l) => l.quantity > 0);
+    const total = lines.reduce((n, l) => n + l.value * l.quantity, 0);
+    const balance = counted ? total : actual;
+    const difference = balance === null ? 0 : balance - expected;
+    const ready = balance !== null && (difference === 0 || explanation.trim() !== "") && (!counted || lines.length > 0);
 
     const submit = async () => {
         setError(null);
         try {
-            const saved = await close.mutateAsync({ accountId: row.accountId, periodEnd: row.periodEnd!, actual,
-                explanation: explanation.trim() === "" ? null : explanation });
+            const saved = await close.mutateAsync({ accountId: row.accountId, periodEnd: row.periodEnd!, actual: balance,
+                explanation: explanation.trim() === "" ? null : explanation, count: counted ? lines : [] });
             void message.success(t("closing.done", saved.accountName, period(saved.periodStart, saved.date)));
             onClose();
         } catch (e) {
@@ -158,11 +174,29 @@ function CloseModal({ row, onClose }: { row: ClosingRow | null; onClose: () => v
         }
     };
 
+    const confirm = () => {
+        modal.confirm({
+            title: t("closing.confirm.title", row.accountName),
+            content: (
+                <Space orientation="vertical" size={4}>
+                    <span>{t("closing.confirm.period", period(row.periodStart, row.periodEnd))}</span>
+                    <span>{t("closing.confirm.balance", formatMoney(balance, row.currency))}</span>
+                    {difference !== 0 && <span>{t("closing.confirm.difference", `${difference > 0 ? "+" : ""}${formatMoney(difference, row.currency)}`)}</span>}
+                    {row.countable && !counted && <span>{t("closing.confirm.uncounted")}</span>}
+                    <Typography.Text type="secondary">{t("closing.confirm.lock")}</Typography.Text>
+                </Space>
+            ),
+            okText: t("closing.close"),
+            cancelText: t("common.cancel"),
+            onOk: submit,
+        });
+    };
+
     return (
         <Modal open title={t("closing.editor.title", row.accountName)} okText={t("closing.close")} cancelText={t("common.cancel")}
-               onCancel={onClose} onOk={() => void submit()} width={560} destroyOnHidden
-               okButtonProps={{ loading: close.isPending, disabled: actual === null || (difference !== 0 && explanation.trim() === "") }}>
-            <Descriptions size="small" column={1} bordered items={[
+               onCancel={onClose} onOk={confirm} width={row.countable ? 720 : 560} destroyOnHidden
+               okButtonProps={{ loading: close.isPending, disabled: !ready }}>
+            <Descriptions size="small" column={{ xs: 1, sm: row.countable ? 2 : 1 }} bordered items={[
                 { key: "p", label: t("closing.period.title"), children: period(row.periodStart, row.periodEnd) },
                 { key: "o", label: t("closing.opening.long"), children: formatMoney(row.opening, row.currency) },
                 { key: "i", label: t("closing.inflows"), children: formatMoney(row.inflows, row.currency) },
@@ -171,9 +205,48 @@ function CloseModal({ row, onClose }: { row: ClosingRow | null; onClose: () => v
                 { key: "to", label: t("closing.transfersOut"), children: formatMoney(row.transfersOut, row.currency) },
                 { key: "e", label: t("closing.expected"), children: <Typography.Text strong>{formatMoney(expected, row.currency)}</Typography.Text> },
             ]} />
+            {row.countable && (
+                <div style={{ marginTop: 16 }}>
+                    <Space style={{ marginBottom: 8 }} wrap>
+                        <Switch checked={counted} disabled={row.countRequired} onChange={setCounting} />
+                        <Typography.Text strong>{t("closing.count.toggle")}</Typography.Text>
+                    </Space>
+                    {row.countRequired
+                        ? <Alert type="info" showIcon style={{ marginBottom: 8 }} title={t("closing.count.requiredHint")} />
+                        : !counted && <Alert type="warning" showIcon style={{ marginBottom: 8 }} title={t("closing.count.skipHint")} />}
+                    {counted && (
+                        <div className="fms-count">
+                            {(["NOTE", "COIN"] as const).map((kind) => (
+                                <div key={kind} className="fms-count__column">
+                                    <div className="fms-count__head">
+                                        <span>{t(kind === "NOTE" ? "closing.count.notes" : "closing.count.coins")}</span>
+                                        <span>{t("closing.count.quantity")}</span>
+                                        <span>{t("closing.count.subtotal")}</span>
+                                    </div>
+                                    {row.denominations.filter((d) => d.kind === kind).map((d) => {
+                                        const q = quantities[key(d)] ?? null;
+                                        return (
+                                            <div key={key(d)} className="fms-count__row">
+                                                <span className="fms-nowrap">{formatMoney(d.value, row.currency)}</span>
+                                                <InputNumber size="small" min={0} max={1_000_000} precision={0} value={q} style={{ width: "100%" }}
+                                                             aria-label={t(kind === "NOTE" ? "closing.count.noteOf" : "closing.count.coinOf", formatMoney(d.value, row.currency))}
+                                                             onChange={(v) => setQuantities((all) => ({ ...all, [key(d)]: v }))} />
+                                                <span className="fms-count__amount">{q ? formatMoney(d.value * q, row.currency) : ""}</span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
             <div style={{ marginTop: 16 }}>
                 <Typography.Text strong>{t("closing.actual.long")}</Typography.Text>
-                <MoneyInput value={actual} onChange={setActual} />
+                {counted
+                    ? <div><Typography.Text strong style={{ fontSize: 18 }}>{formatMoney(total, row.currency)}</Typography.Text>{" "}
+                        <Typography.Text type="secondary">{t("closing.count.totalHint")}</Typography.Text></div>
+                    : <MoneyInput value={actual} onChange={setActual} />}
                 <Typography.Text type="secondary">{t("closing.differencePreview", "")}</Typography.Text>{" "}
                 <Amount value={difference} currency={row.currency} signed />
             </div>
@@ -187,5 +260,23 @@ function CloseModal({ row, onClose }: { row: ClosingRow | null; onClose: () => v
             <Alert type="warning" showIcon style={{ marginTop: 12 }} title={t("closing.lockWarning")} />
             {error && <Alert type="error" showIcon style={{ marginTop: 12 }} title={error} />}
         </Modal>
+    );
+}
+
+function key(d: Denomination) {
+    return `${d.kind}-${d.value}`;
+}
+
+/** Notes and coins of a counted closing, for the history. */
+function CountDetail({ closing }: { closing: Closing }) {
+    if (closing.count.length === 0) return <Typography.Text type="secondary">{t("closing.count.none")}</Typography.Text>;
+    return (
+        <Table<CountView> size="small" rowKey={(l) => `${l.kind}-${l.value}`} pagination={false} dataSource={closing.count}
+                          style={{ maxWidth: 420 }} columns={[
+            { title: t("closing.count.denomination"), key: "d", render: (_, l) =>
+                    `${t(l.kind === "NOTE" ? "closing.count.note" : "closing.count.coin")} ${formatMoney(l.value, closing.currency)}` },
+            { title: t("closing.count.quantity"), dataIndex: "quantity", align: "right" },
+            { title: t("closing.count.subtotal"), dataIndex: "amount", align: "right", render: (v: number) => formatMoney(v, closing.currency) },
+        ]} />
     );
 }

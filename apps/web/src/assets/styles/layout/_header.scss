@@ -4,12 +4,18 @@
 
 .fms-header {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 12px;
   position: sticky;
   top: 0;
   z-index: 10;
   border-bottom: 1px solid $line;
+
+  @include below($bp-tablet) {
+    padding-inline: 8px 12px !important;
+    gap: 6px;
+  }
 }
 
 .fms-page-title {
@@ -26,6 +32,16 @@
   gap: 8px;
 }
 
+// Badge, theme, environment and user: on a phone the header keeps the alerts only (the rest is in the sidebar)
+.fms-header-wide {
+  display: inline-flex;
+  align-items: center;
+
+  @include below($bp-tablet) {
+    display: none !important;
+  }
+}
+
 .fms-env-tag {
   margin-inline-end: 0 !important;
   font-weight: 600;
@@ -34,11 +50,19 @@
 .fms-content {
   padding: 20px;
   min-width: 0;
+
+  @include below($bp-tablet) {
+    padding: 12px 8px;
+  }
 }
 
 .fms-panel {
   @include surface-card;
   padding: 16px;
+
+  @include below($bp-tablet) {
+    padding: 12px;
+  }
 }
 
 .fms-toolbar {

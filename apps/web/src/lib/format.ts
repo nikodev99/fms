@@ -30,3 +30,8 @@ export function formatInteger(value: number | null | undefined): string {
 export function formatDate(iso: string | null | undefined): string {
     return iso ? dayjs(iso).format(DATE_FORMAT) : "—";
 }
+
+/** An instant in the browser's time: "09/12/2026 14:05". */
+export function formatDateTime(iso: string | null | undefined): string {
+    return iso ? dayjs(iso).format(`${DATE_FORMAT} HH:mm`) : "—";
+}

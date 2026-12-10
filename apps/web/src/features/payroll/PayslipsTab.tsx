@@ -1,8 +1,8 @@
 import { useState } from "react";
 import dayjs from "dayjs";
 import { Alert, App, Button, DatePicker, Empty, Space, Table, Typography, type TableColumnsType } from "antd";
-import { CalculatorOutlined, ReloadOutlined } from "@ant-design/icons";
-import { usePayroll, usePreparePayroll, useRecomputePayroll } from "./api.ts";
+import { CalculatorOutlined } from "@ant-design/icons";
+import { usePayroll, usePreparePayroll } from "./api";
 import type { Payslip } from "./types";
 import { PayslipDrawer } from "./PayslipDrawer";
 import { PayslipStatusTag, monthLabel } from "./PayslipStatusTag";
@@ -19,7 +19,6 @@ export function PayslipsTab() {
     const [period, setPeriod] = useState(dayjs().subtract(1, "month").format("YYYY-MM"));
     const payroll = usePayroll(period);
     const prepare = usePreparePayroll();
-    const recompute = useRecomputePayroll();
     const [open, setOpen] = useState<Payslip | null>(null);
     const [error, setError] = useState<string | null>(null);
     const data = payroll.data;
@@ -73,10 +72,6 @@ export function PayslipsTab() {
                 </Space>
                 {prepareAccess.editable && (
                     <Space wrap>
-                        <Button icon={<ReloadOutlined />} disabled={!totals || totals.drafts === 0} loading={recompute.isPending}
-                                onClick={() => void run(() => recompute.mutateAsync(period), t("payroll.recomputed", totals?.drafts ?? 0))}>
-                            {t("payroll.recompute")}
-                        </Button>
                         <Button type="primary" icon={<CalculatorOutlined />} disabled={!data?.preparable} loading={prepare.isPending}
                                 onClick={() => void run(() => prepare.mutateAsync(period), t("payroll.preparedFor", monthLabel(period)))}>
                             {t("payroll.prepare")}
