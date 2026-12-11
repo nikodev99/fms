@@ -20,7 +20,7 @@ class VehicleRulesTest {
 
     private static Vehicle vehicle(String registration, String make, String model) {
         return new Vehicle(null, 0, registration, make, model, TAXI, VehicleStatus.ACTIVE,
-                null, null, null, null, null, null);
+                null, TODAY, null, null, null, null, null);
     }
 
     private static List<String> codes(List<FieldError> errors) {
@@ -50,8 +50,8 @@ class VehicleRulesTest {
 
     @Test
     void categoryIsRequired() {
-        Vehicle v = new Vehicle(null, 0, "BZ 1", "Toyota", "Corolla", 1L, VehicleStatus.ACTIVE,
-                null, null, null, null, null, null);
+        Vehicle v = new Vehicle(null, 0, "BZ 1", "Toyota", "Corolla", null, VehicleStatus.ACTIVE,
+                null, TODAY, null, null, null, null, null);
         assertEquals(List.of("categoryId:validation.required"), codes(VehicleRules.validate(v, TODAY)));
     }
 
@@ -70,7 +70,7 @@ class VehicleRulesTest {
     void amountsMileageAndDate() {
         Money negative = Money.of(-1, CurrencyUnit.XAF);
         Vehicle v = new Vehicle(null, 0, "BZ 1", "Toyota", "Corolla", TAXI, VehicleStatus.ACTIVE,
-                TODAY.plusDays(1), AcquisitionMethod.CASH, negative, -5L, negative, null);
+                TODAY.plusDays(1), TODAY.plusDays(1), AcquisitionMethod.CASH, negative, -5L, negative, null);
         assertEquals(List.of("acquisitionDate:validation.notInFuture", "purchasePrice:validation.notNegative",
                         "repairThreshold:validation.notNegative", "currentMileage:validation.notNegative"),
                 codes(VehicleRules.validate(v, TODAY)));
@@ -79,7 +79,20 @@ class VehicleRulesTest {
     @Test
     void acquisitionTodayIsAccepted() {
         Vehicle v = new Vehicle(null, 0, "BZ 1", "Toyota", "Corolla", TAXI, VehicleStatus.ACTIVE,
-                TODAY, AcquisitionMethod.LOAN, Money.of(8_000_000, CurrencyUnit.XAF), 0L, null, null);
+                TODAY, TODAY, AcquisitionMethod.LOAN, Money.of(8_000_000, CurrencyUnit.XAF), 0L, null, null);
         assertTrue(VehicleRules.validate(v, TODAY).isEmpty());
+    }
+
+    @Test
+    void serviceDateIsRequiredAndNotBeforeAcquisition() {
+        Vehicle none = new Vehicle(null, 0, "BZ 1", "Toyota", "Corolla", TAXI, VehicleStatus.ACTIVE,
+                null, null, null, null, null, null, null);
+        assertEquals(List.of("serviceDate:validation.required"), codes(VehicleRules.validate(none, TODAY)));
+        Vehicle early = new Vehicle(null, 0, "BZ 1", "Toyota", "Corolla", TAXI, VehicleStatus.ACTIVE,
+                TODAY, TODAY.minusDays(1), null, null, null, null, null);
+        assertEquals(List.of("serviceDate:vehicle.serviceDate.beforeAcquisition"),
+                codes(VehicleRules.validate(early, TODAY)));
+        assertTrue(early.inServiceOn(TODAY));
+        assertTrue(!none.inServiceOn(TODAY), "sans date de mise en service : jamais en service (rien n'est déduit)");
     }
 }

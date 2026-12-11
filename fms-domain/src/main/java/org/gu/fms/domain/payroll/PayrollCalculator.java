@@ -21,7 +21,7 @@ import java.util.*;
  *   <li>Fixe et commission selon l'accord du chauffeur ; commission = versements reçus du mois × taux.</li>
  *   <li>Brut = fixe + commission + ajustement (jamais négatif).</li>
  *   <li>Cotisations en vigueur au 1er du mois, si « Appliquer » = Oui ; CNSS, CAMU et TUS seulement pour un
- *       chauffeur déclaré à la CNSS. Assiette = min (brut, plafond) − plancher.</li>
+ *       chauffeur déclaré à la CNSS. Assiette = min(brut, plafond) − plancher.</li>
  *   <li>ITS (si activé et chauffeur assujetti) : barème annuel appliqué au brut × 12 diminués de la retraite
  *       salariale × 12 (voir {@link ItsScale}), puis divisé par 12.</li>
  *   <li>Net avant retenues = brut − cotisations salariales − ITS.</li>
@@ -70,7 +70,7 @@ public final class PayrollCalculator {
     public static PayrollResult calculate(PayrollInput in) {
         CurrencyUnit currency = in.collectionsBase().currency();
         Money zero = Money.zero(currency);
-        Driver d = in.driver();
+        Payee d = in.payee();
         LocalDate day = in.period().atDay(1);
         Set<String> warnings = new LinkedHashSet<>();
 
@@ -178,7 +178,7 @@ public final class PayrollCalculator {
         return new Recoveries(advance, shortage, other);
     }
 
-    private static boolean appliesTo(PayrollContribution c, Driver d) {
+    private static boolean appliesTo(PayrollContribution c, Payee d) {
         return c.group() == ContributionGroup.OTHER || d.cnssSubject();
     }
 

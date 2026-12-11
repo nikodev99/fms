@@ -2,15 +2,16 @@ package org.gu.fms.domain.driver;
 
 import org.gu.fms.domain.common.Percent;
 import org.gu.fms.domain.money.Money;
+import org.gu.fms.domain.payroll.Payee;
 
 import java.time.LocalDate;
 import java.util.Objects;
 
 /**
  * Chauffeur (instructions §4.2) et accord de rémunération (§4.7).
- *
+ * <p>
  * Le permis de conduire et le certificat médical sont suivis dans le module Documents (documents du chauffeur).
- *
+ * <p>
  * Ne contient que l'ACCORD : montants convenus, jamais de soldes. Les avances en cours, manquants cumulés,
  * dettes et caution effectivement versée seront CALCULÉS par les modules Versements et Paie à partir
  * de leurs mouvements ; ils ne sont jamais saisis ici.
@@ -42,7 +43,7 @@ public record Driver(
         boolean itsSubject,
         MaritalStatus maritalStatus,
         Integer dependentChildren,
-        String notes) {
+        String notes) implements Payee {
 
     public Driver {
         Objects.requireNonNull(status, "status");
