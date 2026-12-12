@@ -5,6 +5,7 @@ import {
     CalculatorOutlined,
     CarOutlined,
     CreditCardOutlined,
+    WalletOutlined,
     DashboardOutlined,
     FileTextOutlined,
     MoneyCollectOutlined,
@@ -51,8 +52,11 @@ export const NAV_ITEMS: NavItem[] = [
     { id: "accounts", path: "/accounts", labelKey: "nav.accounts", icon: <BankOutlined />, section: "nav.section.finance", ready: true },
     { id: "payroll", path: "/payroll", labelKey: "nav.payroll", icon: <SolutionOutlined />, section: "nav.section.finance", ready: true },
     { id: "loans", path: "/loans", labelKey: "nav.loans", icon: <CreditCardOutlined />, section: "nav.section.finance", ready: true },
+    { id: "funds", path: "/funds", labelKey: "nav.funds", icon: <WalletOutlined />, section: "nav.section.finance", ready: true,
+        roles: ["OWNER", "ACCOUNTANT"] },
 
-    { id: "reports", path: "/reports", labelKey: "nav.reports", icon: <BarChartOutlined />, section: "nav.section.analysis", ready: false },
+    { id: "reports", path: "/reports", labelKey: "nav.reports", icon: <BarChartOutlined />, section: "nav.section.analysis", ready: true,
+        roles: ["OWNER", "ACCOUNTANT"] },
 
     { id: "team", path: "/team", labelKey: "nav.team", icon: <UsergroupAddOutlined />, section: "footer", ready: true, roles: ["OWNER"] },
     { id: "settings", path: "/settings", labelKey: "nav.settings", icon: <SettingOutlined />, section: "footer", ready: true },

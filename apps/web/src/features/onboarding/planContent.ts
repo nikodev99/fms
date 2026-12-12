@@ -8,6 +8,12 @@ import { t } from "@/i18n/t.ts";
  */
 const FEATURE_LABELS: Record<string, string> = {
     mobile_money_payouts: "Paiement des salaires par Mobile Money",
+    fund_accounting: "Enveloppes (GL) : chaque provision, les salaires et la part du propriétaire suivis au franc près",
+    advanced_loans: "Suivi complet des crédits véhicules, remboursés par leur enveloppe",
+    vehicle_profitability: "Rentabilité avancée par véhicule : le vrai bénéfice de chaque véhicule",
+    driver_comparison: "Comparaison des chauffeurs : régularité et projection sur la période",
+    period_comparison: "Comparaisons mensuelles et annuelles",
+    cash_forecast: "Prévision de trésorerie : aurai-je assez d’argent le mois prochain ?",
     batch_salary_payments: "Paiements groupés des salaires",
     advanced_reports: "Rapports détaillés et comparaisons",
     syscohada_export: "Export comptable SYSCOHADA",

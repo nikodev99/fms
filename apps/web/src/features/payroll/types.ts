@@ -19,8 +19,12 @@ export interface Payslip {
     version: number;
     /** yyyy-MM */
     period: string;
-    driverId: number;
-    driverName: string;
+    /** The payee: a driver (driverId) or another employee (employeeId), one of the two. */
+    driverId: number | null;
+    employeeId: number | null;
+    payeeName: string;
+    /** Job of an employee, null for a driver. */
+    jobTitle: string | null;
     payScheme: PayScheme;
     commissionBp: number | null;
     fixedSalary: number | null;
@@ -58,7 +62,7 @@ export interface Payslip {
     maxAdvance: number | null;
     maxShortage: number | null;
     maxOtherDebt: number | null;
-    /** What the driver owes today. */
+    /** What the driver owes today (zero for an employee). */
     debts: { shortage: number; advance: number; otherDebt: number };
     warnings: string[];
     currency: string;

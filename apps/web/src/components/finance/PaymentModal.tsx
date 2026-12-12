@@ -22,6 +22,8 @@ interface Props {
     /** Labels of the fields; defaults: account debited, date of the payment, reference. */
     accountLabel?: string;
     referenceHelp?: string;
+    /** Further fields of the caller, below the reference (e.g. which fund pays an instalment). */
+    extra?: ReactNode;
     onClose: () => void;
     /** Resolves when recorded; a rejection shows the server's message in the dialog. */
     onSubmit: (values: PaymentValues) => Promise<unknown>;
@@ -31,7 +33,7 @@ interface Props {
  * Records a payment made outside the application (cash, transfer, Mobile Money app) as an outflow of an account:
  * salary, loan instalment. The amount is fixed by the server; only the account, the date and a reference are asked.
  */
-export function PaymentModal({ open, title, text, amount, currency, accountLabel, referenceHelp, onClose, onSubmit }: Props) {
+export function PaymentModal({ open, title, text, amount, currency, accountLabel, referenceHelp, extra, onClose, onSubmit }: Props) {
     const accounts = useAccounts();
     const [accountId, setAccountId] = useState<number | null>(null);
     const [date, setDate] = useState<Dayjs | null>(dayjs());
@@ -85,6 +87,7 @@ export function PaymentModal({ open, title, text, amount, currency, accountLabel
                 <Form.Item label={t("payment.reference")} help={referenceHelp}>
                     <Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} />
                 </Form.Item>
+                {extra}
             </Form>
         </Modal>
     );

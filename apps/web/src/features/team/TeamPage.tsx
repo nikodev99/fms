@@ -6,7 +6,8 @@ import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useCancelInvitation, useChangeRole, useInvite, useResendInvitation, useSetMemberActive, useTeam,
-    useTeamActivity } from "./api.ts";
+    useTeamActivity } from "./api";
+import { useEmployees } from "../employees/api";
 import { ActivityTable } from "./Activity";
 import { INVITABLE_ROLES, type Invitation, type Member, type Role } from "./types";
 import { applyServerErrors } from "@/lib/forms";
@@ -54,6 +55,9 @@ export function TeamPage() {
 }
 
 function Members({ rows, loading }: { rows: Member[]; loading: boolean }) {
+    /** Members paid a salary (an employee record is linked to them): the owner reads the employees. */
+    const employees = useEmployees();
+    const salaried = new Set((employees.data ?? []).filter((e) => e.userId !== null && e.status === "ACTIVE").map((e) => e.userId));
     const { message, modal } = App.useApp();
     const changeRole = useChangeRole();
     const setActive = useSetMemberActive();
@@ -89,7 +93,10 @@ function Members({ rows, loading }: { rows: Member[]; loading: boolean }) {
     const columns: TableColumnsType<Member> = [
         { title: t("team.member"), key: "who", render: (_, m) => (
                 <Space orientation="vertical" size={0}>
-                    <Typography.Text strong>{m.fullName}{m.self && <Typography.Text type="secondary"> ({t("team.you")})</Typography.Text>}</Typography.Text>
+                    <Typography.Text strong>
+                        {m.fullName}{m.self && <Typography.Text type="secondary"> ({t("team.you")})</Typography.Text>}
+                        {salaried.has(m.userId) && <Tag color="blue" style={{ marginLeft: 8 }}>{t("team.salaried")}</Tag>}
+                    </Typography.Text>
                     <Typography.Text type="secondary">{m.email}</Typography.Text>
                 </Space>
             ) },
@@ -170,7 +177,7 @@ function TeamActivity({ members }: { members: Member[] }) {
 }
 
 const inviteSchema = z.object({
-    email: z.string().trim().min(1, t("validation.required")).email(t("validation.email")),
+    email: z.email(t("validation.email")).trim().min(1, t("validation.required")),
     role: z.enum(INVITABLE_ROLES),
 });
 type InviteValues = z.infer<typeof inviteSchema>;

@@ -1,16 +1,21 @@
 import { useState } from "react";
-import { Alert, App, Button, Descriptions, Drawer, Modal, Select, Space, Table, Tag, Typography, type TableColumnsType } from "antd";
+import { Alert, App, Button, Checkbox, Descriptions, Drawer, Form, Modal, Progress, Select, Space, Table, Tag, Typography,
+    type TableColumnsType } from "antd";
 import { CloseCircleOutlined, DollarOutlined, EditOutlined, HistoryOutlined, RollbackOutlined, UndoOutlined } from "@ant-design/icons";
 import {
     useCancelLoan, useLoan, usePayInstalment, useReverseInstalment, useSettleBeforeStart, useUndoSettlements,
 } from "./api";
 import type { Instalment, Loan } from "./types";
+import type { LoanStatement } from "../reports/types";
 import { LoanStatusTag } from "./LoanStatusTag";
 import { PaymentModal } from "@/components/finance/PaymentModal";
 import { ReasonModal } from "@/components/finance/ReasonModal";
 import { useModuleAccess } from "@/components/fleet/access";
 import { errorMessage } from "@/lib/errors";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatBp, formatDate, formatMoney } from "@/lib/format";
+import { useLoanStatement } from "../reports/api";
+import { useFeature } from "../settings/access";
+import { useSession } from "@/lib/session";
 import { t } from "@/i18n/t";
 
 function InstalmentTag({ i }: { i: Instalment }) {
@@ -45,6 +50,12 @@ export function LoanDetailDrawer({ loanId, onEdit, onClose }: {
     const [undoing, setUndoing] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const loan = loanQuery.data;
+    // advanced loans (Standard): the loan's fund and its statement; an instalment is paid by that fund or the owner's
+    const { me } = useSession();
+    const advanced = useFeature("advanced_loans");
+    const reader = me?.role === "OWNER" || me?.role === "ACCOUNTANT";
+    const statement = useLoanStatement(loanId, advanced.entitled && reader);
+    const [fromOwner, setFromOwner] = useState(false);
 
     const money = (v: number) => formatMoney(v, loan?.currency ?? "XAF");
     const active = loan?.status === "ACTIVE";
@@ -144,6 +155,7 @@ export function LoanDetailDrawer({ loanId, onEdit, onClose }: {
                         {loan.purpose && <Descriptions.Item label={t("loan.purpose")} span={2}>{loan.purpose}</Descriptions.Item>}
                         {loan.notes && <Descriptions.Item label={t("loan.notes")} span={2}>{loan.notes}</Descriptions.Item>}
                     </Descriptions>
+                    {statement.data && <StatementBlock s={statement.data} />}
                     <Table<Instalment> rowKey="id" size="small" columns={columns} dataSource={loan.instalments}
                                        pagination={loan.instalments.length > 24 ? { pageSize: 24 } : false} scroll={{ x: 820 }}
                                        rowClassName={(i) => (i.status === "CANCELLED" ? "fms-row-muted" : "")} />
@@ -151,9 +163,14 @@ export function LoanDetailDrawer({ loanId, onEdit, onClose }: {
                                   text={paying ? t("loan.pay.text", formatDate(paying.dueDate), money(paying.principal), money(paying.interest),
                                       money(paying.insurance)) : ""}
                                   amount={paying?.total ?? 0} currency={loan.currency} accountLabel={t("loan.payment.account")}
-                                  onClose={() => setPaying(null)}
+                                  extra={statement.data && statement.data.fundBalance !== null && control.editable ? (
+                                      <Form.Item help={t("loan.pay.fromOwner.help", money(statement.data.fundBalance))}>
+                                          <Checkbox checked={fromOwner} onChange={(e) => setFromOwner(e.target.checked)}>{t("loan.pay.fromOwner")}</Checkbox>
+                                      </Form.Item>
+                                  ) : undefined}
+                                  onClose={() => { setPaying(null); setFromOwner(false); }}
                                   onSubmit={async (v) => {
-                                      await pay.mutateAsync({ instalmentId: paying!.id, request: v });
+                                      await pay.mutateAsync({ instalmentId: paying!.id, request: { ...v, fromOwner } });
                                       void message.success(t("loan.paid", paying!.seq));
                                   }} />
                     <ReasonModal open={reversing !== null} title={t("loan.reversePayment.title")}
@@ -200,5 +217,38 @@ export function LoanDetailDrawer({ loanId, onEdit, onClose }: {
                 </>
             )}
         </Drawer>
+    );
+}
+
+/** Complete follow-up of the loan (advanced loans, Standard): paid, remaining, and how far its fund covers the next due. */
+function StatementBlock({ s }: { s: LoanStatement }) {
+    const money = (v: number) => formatMoney(v, s.currency);
+    return (
+        <Descriptions size="small" bordered column={2} style={{ marginBottom: 16 }} title={t("loan.statement")}>
+            <Descriptions.Item label={t("loan.statement.paidPrincipal")}>{money(s.paidPrincipal)}</Descriptions.Item>
+            <Descriptions.Item label={t("loan.statement.paidCost")}>{money(s.paidInterest + s.paidInsurance)}</Descriptions.Item>
+            <Descriptions.Item label={t("loan.statement.remaining")}>{money(s.outstanding)}</Descriptions.Item>
+            <Descriptions.Item label={t("loan.statement.remainingCost")}>{money(s.remainingInterest + s.remainingInsurance)}</Descriptions.Item>
+            <Descriptions.Item label={t("loan.statement.dueCount")}>
+                {t("loan.statement.dueCount.value", s.dueCount, formatDate(s.lastDueDate))}
+            </Descriptions.Item>
+            <Descriptions.Item label={t("loan.statement.next")}>
+                {s.nextDueDate ? `${formatDate(s.nextDueDate)} · ${money(s.nextDueAmount ?? 0)}` : "—"}
+            </Descriptions.Item>
+            {s.fundBalance !== null && (
+                <Descriptions.Item label={t("loan.statement.fund")} span={2}>
+                    <Space size={8} wrap>
+                        <Typography.Text strong type={s.fundBalance < 0 ? "danger" : undefined}>{money(s.fundBalance)}</Typography.Text>
+                        {s.coverBp !== null && (
+                            <>
+                                <Progress percent={Math.min(100, s.coverBp / 100)} size="small" showInfo={false} style={{ width: 90 }}
+                                          status={s.coverBp < 10_000 ? "exception" : "success"} />
+                                <Typography.Text type="secondary">{t("loan.statement.cover", formatBp(s.coverBp, 0))}</Typography.Text>
+                            </>
+                        )}
+                    </Space>
+                </Descriptions.Item>
+            )}
+        </Descriptions>
     );
 }

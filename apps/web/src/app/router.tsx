@@ -30,6 +30,9 @@ import { ProfilePage } from "../features/profile/ProfilePage";
 import { EmailConfirmPage } from "../features/profile/EmailConfirmPage";
 import { InvitationPage } from "../features/auth/InvitationPage";
 import { getSession, restoreSession, signOutReason } from "../lib/session";
+import {ReportsPage} from "@/features/reports/ReportsPage.tsx";
+import {REPORT_TABS} from "@/features/reports/types.ts";
+import {FundsPage} from "@/features/funds/FundsPage.tsx";
 
 /** Validates search params with zod; invalid values are dropped instead of crashing the page. */
 function searchOf<T extends z.ZodType<object>>(schema: T) {
@@ -103,13 +106,13 @@ const appLayout = createRoute({
 });
 
 /** Modules not built yet: same entries as the desktop menu, with a "coming soon" page. */
-function comingSoon<P extends string>(path: P, labelKey: string) {
+/*function comingSoon<P extends string>(path: P, labelKey: string) {
     return createRoute({
         getParentRoute: () => appLayout,
         path,
         component: () => <ComingSoonPage labelKey={labelKey} />,
     });
-}
+}*/
 
 /** Filters live in the URL: shareable, kept on reload, typed and validated. */
 const vehiclesRoute = createRoute({
@@ -213,6 +216,25 @@ const teamRoute = createRoute({
     component: TeamPage,
 });
 
+// owner and accountant (the payroll and finance readers): the others are sent back to the dashboard
+const financeReaders = () => {
+    const role = getSession().me?.role;
+    if (role !== "OWNER" && role !== "ACCOUNTANT") {
+        throw redirect({ to: "/" });
+    }
+};
+
+const fundsRoute = createRoute({ getParentRoute: () => appLayout, path: "/funds", beforeLoad: financeReaders,
+    component: FundsPage });
+
+const reportsRoute = createRoute({
+    getParentRoute: () => appLayout,
+    path: "/reports",
+    beforeLoad: financeReaders,
+    validateSearch: searchOf(z.object({ tab: z.enum(REPORT_TABS).optional() })),
+    component: ReportsPage,
+});
+
 const profileRoute = createRoute({ getParentRoute: () => appLayout, path: "/profile", component: ProfilePage });
 
 const routeTree = rootRoute.addChildren([
@@ -248,9 +270,10 @@ const routeTree = rootRoute.addChildren([
         accountsRoute,
         payrollRoute,
         loansRoute,
-        comingSoon("/reports", "nav.reports"),
-        teamRoute,
+        fundsRoute,
+        reportsRoute,
         settingsRoute,
+        teamRoute,
         profileRoute,
     ]),
 ]);

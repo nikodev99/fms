@@ -80,6 +80,8 @@ export function PayslipDrawer({ payslip, onClose }: { payslip: Payslip | null; o
     const p = current;
     const money = (v: number) => formatMoney(v, p.currency);
     const draft = p.status === "DRAFT";
+    /** An employee (not a driver): no driver account, so no recovery. */
+    const employee = p.employeeId !== null;
     const editable = draft && prepare.editable;
 
     const submit = form.handleSubmit(async (v) => {
@@ -96,7 +98,7 @@ export function PayslipDrawer({ payslip, onClose }: { payslip: Payslip | null; o
                     recoveryNote: text(v.recoveryNote),
                 } });
             setCurrent(saved);
-            void message.success(t("payroll.draftSaved", saved.driverName));
+            void message.success(t("payroll.draftSaved", saved.payeeName));
         } catch (error) {
             setErrors(applyServerErrors(error, form.setError, FIELDS));
         }
@@ -104,7 +106,7 @@ export function PayslipDrawer({ payslip, onClose }: { payslip: Payslip | null; o
 
     const confirmValidate = () => {
         modal.confirm({
-            title: t("payroll.validate.title", p.driverName),
+            title: t("payroll.validate.title", p.payeeName),
             content: t("payroll.validate.confirm", monthLabel(p.period), money(p.gross), money(p.netPayable)),
             okText: t("payroll.validate"),
             onOk: async () => {
@@ -163,9 +165,9 @@ export function PayslipDrawer({ payslip, onClose }: { payslip: Payslip | null; o
 
     return (
         <Drawer open={payslip !== null} onClose={onClose} size={720} destroyOnHidden footer={footer}
-                title={<Space>{p.driverName}<Typography.Text type="secondary">{monthLabel(p.period)}</Typography.Text><PayslipStatusTag status={p.status} /></Space>}>
+                title={<Space>{p.payeeName}{p.jobTitle && <Typography.Text type="secondary">{p.jobTitle}</Typography.Text>}<Typography.Text type="secondary">{monthLabel(p.period)}</Typography.Text><PayslipStatusTag status={p.status} /></Space>}>
             {errors.map((e) => <Alert key={e} type="error" showIcon style={{ marginBottom: 12 }} title={e} />)}
-            {draft && <Alert type="info" showIcon style={{ marginBottom: 12 }} title={t("payroll.draft.live")} />}
+            {draft && <Alert type="info" showIcon style={{ marginBottom: 12 }} title={t(employee ? "payroll.draft.live.employee" : "payroll.draft.live")} />}
             {p.warnings.map((w) => <Alert key={w} type="warning" showIcon style={{ marginBottom: 12 }} title={t(w)} />)}
             {p.status === "CANCELLED" && p.cancelReason && (
                 <Alert type="info" showIcon style={{ marginBottom: 12 }} title={t("payroll.cancelledBecause", p.cancelReason)} />
@@ -203,9 +205,9 @@ export function PayslipDrawer({ payslip, onClose }: { payslip: Payslip | null; o
                 <Descriptions.Item label={t("payroll.employeeContributions")}>{money(p.employeeContributions)}</Descriptions.Item>
                 <Descriptions.Item label={t("payroll.its", p.itsParts.toLocaleString("fr-FR"))}>{money(p.its)}</Descriptions.Item>
                 <Descriptions.Item label={t("payroll.netBefore")}>{money(p.netBeforeRecoveries)}</Descriptions.Item>
-                <Descriptions.Item label={t("payroll.recovery.advance")}>{money(p.advanceRecovered)}</Descriptions.Item>
-                <Descriptions.Item label={t("payroll.recovery.shortage")}>{money(p.shortageRecovered)}</Descriptions.Item>
-                <Descriptions.Item label={t("payroll.recovery.otherDebt")}>{money(p.otherDebtRecovered)}</Descriptions.Item>
+                {!employee && <Descriptions.Item label={t("payroll.recovery.advance")}>{money(p.advanceRecovered)}</Descriptions.Item>}
+                {!employee && <Descriptions.Item label={t("payroll.recovery.shortage")}>{money(p.shortageRecovered)}</Descriptions.Item>}
+                {!employee && <Descriptions.Item label={t("payroll.recovery.otherDebt")}>{money(p.otherDebtRecovered)}</Descriptions.Item>}
                 {p.recoveryNote && <Descriptions.Item label={t("payroll.recoveryNote")}>{p.recoveryNote}</Descriptions.Item>}
                 <Descriptions.Item label={<Typography.Text strong>{t("payroll.netPayable")}</Typography.Text>}>
                     <Typography.Text strong style={{ fontSize: 16 }}>{money(p.netPayable)}</Typography.Text>
@@ -225,9 +227,9 @@ export function PayslipDrawer({ payslip, onClose }: { payslip: Payslip | null; o
             {editable && (
                 <>
                     <Divider titlePlacement="start">{t("payroll.section.adjustment")}</Divider>
-                    <Typography.Paragraph type="secondary">
+                    {!employee && <Typography.Paragraph type="secondary">
                         {t("payroll.debts", money(p.debts.shortage), money(p.debts.advance), money(p.debts.otherDebt))}
-                    </Typography.Paragraph>
+                    </Typography.Paragraph>}
                     <Form layout="vertical" onFinish={() => void submit()}>
                         <Row gutter={16}>
                             <Col span={12}>
@@ -241,29 +243,31 @@ export function PayslipDrawer({ payslip, onClose }: { payslip: Payslip | null; o
                                     {(f) => <Input {...f} id="adjustmentReason" maxLength={300} />}
                                 </Field>
                             </Col>
-                            <Col span={8}>
-                                <Field control={form.control} name="advanceRecovered" label={t("payroll.recovery.advance")}
-                                       help={p.maxAdvance !== null ? t("payroll.recovery.max", money(p.maxAdvance)) : undefined}>
-                                    {(f) => <MoneyInput id="advanceRecovered" value={f.value} onChange={f.onChange} onBlur={f.onBlur} />}
-                                </Field>
-                            </Col>
-                            <Col span={8}>
-                                <Field control={form.control} name="shortageRecovered" label={t("payroll.recovery.shortage")}
-                                       help={p.maxShortage !== null ? t("payroll.recovery.max", money(p.maxShortage)) : undefined}>
-                                    {(f) => <MoneyInput id="shortageRecovered" value={f.value} onChange={f.onChange} onBlur={f.onBlur} />}
-                                </Field>
-                            </Col>
-                            <Col span={8}>
-                                <Field control={form.control} name="otherDebtRecovered" label={t("payroll.recovery.otherDebt")}
-                                       help={p.maxOtherDebt !== null ? t("payroll.recovery.max", money(p.maxOtherDebt)) : undefined}>
-                                    {(f) => <MoneyInput id="otherDebtRecovered" value={f.value} onChange={f.onChange} onBlur={f.onBlur} />}
-                                </Field>
-                            </Col>
-                            <Col span={24}>
-                                <Field control={form.control} name="recoveryNote" label={t("payroll.recoveryNote")} help={t("payroll.recoveryNote.help")}>
-                                    {(f) => <Input.TextArea {...f} id="recoveryNote" maxLength={300} autoSize={{ minRows: 2 }} />}
-                                </Field>
-                            </Col>
+                            {!employee && (<>
+                                <Col span={8}>
+                                    <Field control={form.control} name="advanceRecovered" label={t("payroll.recovery.advance")}
+                                           help={p.maxAdvance !== null ? t("payroll.recovery.max", money(p.maxAdvance)) : undefined}>
+                                        {(f) => <MoneyInput id="advanceRecovered" value={f.value} onChange={f.onChange} onBlur={f.onBlur} />}
+                                    </Field>
+                                </Col>
+                                <Col span={8}>
+                                    <Field control={form.control} name="shortageRecovered" label={t("payroll.recovery.shortage")}
+                                           help={p.maxShortage !== null ? t("payroll.recovery.max", money(p.maxShortage)) : undefined}>
+                                        {(f) => <MoneyInput id="shortageRecovered" value={f.value} onChange={f.onChange} onBlur={f.onBlur} />}
+                                    </Field>
+                                </Col>
+                                <Col span={8}>
+                                    <Field control={form.control} name="otherDebtRecovered" label={t("payroll.recovery.otherDebt")}
+                                           help={p.maxOtherDebt !== null ? t("payroll.recovery.max", money(p.maxOtherDebt)) : undefined}>
+                                        {(f) => <MoneyInput id="otherDebtRecovered" value={f.value} onChange={f.onChange} onBlur={f.onBlur} />}
+                                    </Field>
+                                </Col>
+                                <Col span={24}>
+                                    <Field control={form.control} name="recoveryNote" label={t("payroll.recoveryNote")} help={t("payroll.recoveryNote.help")}>
+                                        {(f) => <Input.TextArea {...f} id="recoveryNote" maxLength={300} autoSize={{ minRows: 2 }} />}
+                                    </Field>
+                                </Col>
+                            </>)}
                         </Row>
                     </Form>
                 </>
@@ -274,7 +278,7 @@ export function PayslipDrawer({ payslip, onClose }: { payslip: Payslip | null; o
                           onSubmit={async (v) => {
                               const paid = await pay.mutateAsync({ id: p.id, request: v });
                               setCurrent(paid);
-                              void message.success(t("payroll.paid", paid.driverName));
+                              void message.success(t("payroll.paid", paid.payeeName));
                           }} />
             <ReasonModal open={cancelling} title={t("payroll.cancel.title")}
                          text={p.status === "VALIDATED" ? t("payroll.cancel.textValidated") : t("payroll.cancel.text")}

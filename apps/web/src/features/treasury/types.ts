@@ -94,6 +94,8 @@ export interface TransactionRequest {
     driverId: number | null;
     label: string | null;
     reference: string | null;
+    /** Funds (Standard): the fund that pays an outflow; null = the default (category's fund, else the owner's), 0 = the owner's. */
+    fundId?: number | null;
 }
 
 export interface Transfer {

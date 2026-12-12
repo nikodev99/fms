@@ -35,3 +35,19 @@ export function formatDate(iso: string | null | undefined): string {
 export function formatDateTime(iso: string | null | undefined): string {
     return iso ? dayjs(iso).format(`${DATE_FORMAT} HH:mm`) : "—";
 }
+
+/** A ratio in basis points as a percentage ("12,5 %"), "—" when unknown. */
+export function formatBp(bp: number | null | undefined, fractionDigits = 1): string {
+    if (bp === null || bp === undefined) {
+        return "—";
+    }
+    return `${(bp / 100).toLocaleString("fr-FR", { maximumFractionDigits: fractionDigits })} %`;
+}
+
+/** A change in basis points with its sign ("+8,2 %"), "—" when unknown. */
+export function formatChangeBp(bp: number | null | undefined): string {
+    if (bp === null || bp === undefined) {
+        return "—";
+    }
+    return `${bp > 0 ? "+" : bp < 0 ? "−" : ""}${formatBp(Math.abs(bp))}`;
+}

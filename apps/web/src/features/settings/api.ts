@@ -15,7 +15,8 @@ export type SettingsSection =
     | "SECURITY";
 
 /** Feature keys of gu-subscription gated by Settings (server FmsFeatures). */
-export type SettingsFeature = "repair_threshold" | "advanced_provisions";
+export type SettingsFeature = "repair_threshold" | "advanced_provisions" | "fund_accounting" | "advanced_loans"
+    | "vehicle_profitability" | "driver_comparison" | "period_comparison" | "cash_forecast";
 
 /**
  * Server ModuleArea: FLEET (owner, fleet manager), CASH (owner, cashier), TREASURY (+ accountant), TREASURY_CONTROL

@@ -25,7 +25,7 @@ export const useSaveLoan = () =>
     useLoanMutation(({ id, request }: { id: number | null; request: LoanRequest }) =>
         id === null ? post<Loan>("/api/loans", request) : put<Loan>(`/api/loans/${id}`, request));
 export const usePayInstalment = () =>
-    useLoanMutation(({ instalmentId, request }: { instalmentId: number; request: { accountId: number | null; date: string | null; reference: string | null } }) =>
+    useLoanMutation(({ instalmentId, request }: { instalmentId: number; request: { accountId: number | null; date: string | null; reference: string | null; fromOwner?: boolean } }) =>
         post<Loan>(`/api/loans/instalments/${instalmentId}/pay`, request));
 export const useReverseInstalment = () =>
     useLoanMutation(({ instalmentId, reason }: { instalmentId: number; reason: string }) =>

@@ -8,6 +8,9 @@ import { useAccounts, useCreateTransaction, useTransactionCategories } from "./a
 import type { Direction, TransactionRequest } from "./types";
 import { useVehicles } from "../vehicles/api";
 import { useDrivers } from "../drivers/api";
+import { useFunds } from "../funds/api";
+import { useFeature } from "../settings/access";
+import { useSession } from "@/lib/session";
 import { Field } from "@/components/Field";
 import { MoneyInput } from "@/components/inputs";
 import { FormDrawer } from "@/components/fleet/FormDrawer";
@@ -27,6 +30,8 @@ const schema = z.object({
     driverId: z.number().nullable(),
     label: z.string(),
     reference: z.string(),
+    /** Funds (Standard): null = the default (the category's fund, else the owner's), 0 = the owner's, else a fund. */
+    fundId: z.number().nullable(),
 });
 
 type Values = z.input<typeof schema>;
@@ -52,16 +57,28 @@ export function TransactionDrawer({ open, onClose }: { open: boolean; onClose: (
         if (open) {
             setErrors([]);
             form.reset({ direction: "OUTFLOW", categoryId: null, date: dayjs(), accountId: null, amount: null,
-                vehicleId: null, driverId: null, label: "", reference: "" });
+                vehicleId: null, driverId: null, label: "", reference: "", fundId: null });
         }
     }, [open]);
 
     const direction = watch("direction") as Direction;
     const categoryId = watch("categoryId");
+    // the fund that pays an outflow: chosen by the owner and the accountant, with the funds (the cashier gets the default)
+    const { me } = useSession();
+    const fundsFeature = useFeature("fund_accounting");
+    const choosesFund = fundsFeature.entitled && (me?.role === "OWNER" || me?.role === "ACCOUNTANT");
+    const funds = useFunds(dayjs().format("YYYY-MM"), open && choosesFund);
     const categoryOptions = useMemo(() => (categories.data ?? [])
         .filter((c) => c.direction === direction && c.directEntry && c.active)
         .map((c) => ({ value: c.id, label: c.name })), [categories.data, direction]);
     const category = (categories.data ?? []).find((c) => c.id === categoryId);
+    const defaultFund = funds.data?.funds.find((f) => f.id === funds.data?.categories.find((c) => c.id === categoryId)?.fundId);
+    const fundOptions = useMemo(() => [
+        { value: -1, label: t("transaction.fund.default", defaultFund?.name ?? t("fund.owner")) },
+        { value: 0, label: `${t("fund.owner")} · ${formatMoney(funds.data?.owner ?? 0, funds.data?.currency ?? "XAF")}` },
+        ...(funds.data?.funds ?? []).filter((f) => f.active && f.kind !== "LOAN")
+            .map((f) => ({ value: f.id, label: `${f.name} · ${formatMoney(f.balance, funds.data?.currency ?? "XAF")}` })),
+    ], [funds.data, defaultFund]);
     const accountOptions = useMemo(() => (accounts.data?.accounts ?? []).filter((a) => a.active).map((a) => ({
         value: a.id, label: `${a.name} · ${formatMoney(a.balance, a.currency)}`,
     })), [accounts.data]);
@@ -83,6 +100,7 @@ export function TransactionDrawer({ open, onClose }: { open: boolean; onClose: (
             driverId: v.driverId,
             label: text(v.label),
             reference: text(v.reference),
+            fundId: v.direction === "OUTFLOW" ? v.fundId : null,
         };
         try {
             const saved = await create.mutateAsync(request);
@@ -111,7 +129,7 @@ export function TransactionDrawer({ open, onClose }: { open: boolean; onClose: (
                 </Col>
                 <Col span={12}>
                     <Field control={control} name="categoryId" label={t("transaction.category")} required>
-                        {(f) => <Select id="categoryId" showSearch={{optionFilterProp: "label"}} value={f.value ?? undefined}
+                        {(f) => <Select id="categoryId" showSearch={{ optionFilterProp: "label" }} value={f.value ?? undefined}
                                         onChange={(x: number) => f.onChange(x)} options={categoryOptions} loading={categories.isPending} />}
                     </Field>
                 </Col>
@@ -132,19 +150,27 @@ export function TransactionDrawer({ open, onClose }: { open: boolean; onClose: (
                         {(f) => <MoneyInput id="amount" value={f.value} onChange={f.onChange} onBlur={f.onBlur} />}
                     </Field>
                 </Col>
+                {choosesFund && direction === "OUTFLOW" && (
+                    <Col span={24}>
+                        <Field control={control} name="fundId" label={t("transaction.fund")} help={t("transaction.fund.help")}>
+                            {(f) => <Select id="fundId" value={f.value ?? -1} onChange={(x: number) => f.onChange(x === -1 ? null : x)}
+                                            options={fundOptions} loading={funds.isPending} />}
+                        </Field>
+                    </Col>
+                )}
             </Row>
             <div className="fms-form-section">{t("transaction.section.links")}</div>
             <Row gutter={16}>
                 <Col span={12}>
                     <Field control={control} name="vehicleId" label={t("transaction.vehicle")} required={category?.requiresVehicle}
                            help={category?.requiresVehicle ? t("transaction.vehicle.required.help") : t("transaction.vehicle.help")}>
-                        {(f) => <Select id="vehicleId" allowClear showSearch={{optionFilterProp: "label"}} value={f.value ?? undefined}
+                        {(f) => <Select id="vehicleId" allowClear showSearch={{ optionFilterProp: "label" }} value={f.value ?? undefined}
                                         onChange={(x: number | undefined) => f.onChange(x ?? null)} options={vehicleOptions} />}
                     </Field>
                 </Col>
                 <Col span={12}>
                     <Field control={control} name="driverId" label={t("transaction.driver")}>
-                        {(f) => <Select id="driverId" allowClear showSearch={{optionFilterProp: "label"}} value={f.value ?? undefined}
+                        {(f) => <Select id="driverId" allowClear showSearch={{ optionFilterProp: "label" }} value={f.value ?? undefined}
                                         onChange={(x: number | undefined) => f.onChange(x ?? null)} options={driverOptions} />}
                     </Field>
                 </Col>

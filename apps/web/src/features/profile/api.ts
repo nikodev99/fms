@@ -13,6 +13,8 @@ export interface Profile {
     /** New address waiting for the click on the link sent to it. */
     pendingEmail: string | null;
     lastLoginAt: string | null;
+    /** An employee record of the organisation is linked to him (he is paid a salary). */
+    salaried: boolean;
 }
 
 /** A signed-in device; current: the one making the request. */

@@ -50,6 +50,12 @@
   opacity: 0.55;
 }
 
+// Derived row closing a table (the owner's fund): set apart from the rows above.
+.fms-row-total td {
+  font-weight: 600;
+  background: rgba(127, 127, 127, 0.06);
+}
+
 // Files and history of a document.
 .fms-file-row {
   display: flex;

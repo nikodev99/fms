@@ -10,16 +10,16 @@ import { t } from "@/i18n/t";
  * CSS custom properties of _charts.scss (light and dark steps), read when the theme changes.
  */
 
-type Format = (value: number) => string;
+export type Format = (value: number) => string;
 
-const compact = new Intl.NumberFormat("fr-FR", { notation: "compact", maximumFractionDigits: 1 });
+export const compact = new Intl.NumberFormat("fr-FR", { notation: "compact", maximumFractionDigits: 1 });
 
 function cssColor(name: string): string {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888";
 }
 
 /** Series colours and G2 theme of the current light / dark mode. */
-function useChartTheme(...names: string[]) {
+export function useChartTheme(...names: string[]) {
     const { dark } = useThemeMode();
     const key = names.join(",");
     const [colors, setColors] = useState<string[]>(() => names.map(cssColor));
@@ -33,7 +33,7 @@ function useChartTheme(...names: string[]) {
 }
 
 /** Chart or table of the same figures. */
-function Frame({ chart, table, empty }: { chart: ReactNode; table: ReactNode; empty?: boolean }) {
+export function Frame({ chart, table, empty }: { chart: ReactNode; table: ReactNode; empty?: boolean }) {
     const [view, setView] = useState<"chart" | "table">("chart");
     return (
         <div className="fms-chart">
@@ -47,14 +47,14 @@ function Frame({ chart, table, empty }: { chart: ReactNode; table: ReactNode; em
     );
 }
 
-interface MonthSeries {
+export interface MonthSeries {
     key: string;
     label: string;
     values: number[];
 }
 
 /** Table of months × series. */
-function MonthTable({ labels, series, format }: { labels: string[]; series: MonthSeries[]; format: Format }) {
+export function MonthTable({ labels, series, format }: { labels: string[]; series: MonthSeries[]; format: Format }) {
     return (
         <Table size="small" pagination={false} rowKey="label" scroll={{ x: 360 }}
                dataSource={labels.map((label, i) => ({ label, ...Object.fromEntries(series.map((s) => [s.key, s.values[i]])) }))}
@@ -64,13 +64,13 @@ function MonthTable({ labels, series, format }: { labels: string[]; series: Mont
     );
 }
 
-function rows(labels: string[], series: MonthSeries[]) {
+export function rows(labels: string[], series: MonthSeries[]) {
     return series.flatMap((s) => labels.map((month, i) => ({ month, series: s.label, value: s.values[i] ?? 0 })));
 }
 
-const HEIGHT = 240;
+export const HEIGHT = 240;
 /** Month labels kept horizontal; the library hides some when they would overlap. */
-const X_AXIS = { title: false, labelAutoRotate: false, labelAutoHide: true } as const;
+export const X_AXIS = { title: false, labelAutoRotate: false, labelAutoHide: true } as const;
 
 /** Expected and received per month, side by side. */
 export function CollectionsChart({ labels, expected, received, format }:
@@ -118,8 +118,7 @@ export function CashChart({ labels, cashIn, cashOut, format }:
         { key: "out", label: t("dashboard.series.cashOut"), values: cashOut },
     ];
     return (
-        <Frame 
-            table={<MonthTable labels={labels} series={series} format={format} />} chart={
+        <Frame table={<MonthTable labels={labels} series={series} format={format} />} chart={
                                                                                           <Area data={rows(labels, series)} xField="month" yField="value" colorField="series" height={HEIGHT} theme={theme}
                                                                                                 stack={false} shapeField="smooth" scale={{ color: { range: colors } }}
                                                                                                 style={{ fillOpacity: 0.18 }} line={{ style: { lineWidth: 2 } }}

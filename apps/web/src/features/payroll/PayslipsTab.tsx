@@ -38,9 +38,17 @@ export function PayslipsTab() {
     };
 
     const columns: TableColumnsType<Payslip> = [
-        { title: t("payroll.driver"), dataIndex: "driverName", render: (v: string) => <Typography.Text strong>{v}</Typography.Text> },
+        { title: t("payroll.payee"), key: "payee", render: (_, p) => (
+                <Space size={0} orientation="vertical">
+                    <Typography.Text strong>{p.payeeName}</Typography.Text>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        {p.employeeId !== null ? p.jobTitle : t("payroll.payee.driver")}
+                    </Typography.Text>
+                </Space>
+            ) },
         { title: t("payroll.scheme"), key: "scheme", render: (_, p) => t(`enum.PayScheme.${p.payScheme}`) },
-        { title: t("payroll.base.short"), key: "base", align: "right", render: (_, p) => money(p.collectionsBase) },
+        { title: t("payroll.base.short"), key: "base", align: "right",
+            render: (_, p) => (p.employeeId !== null ? "—" : money(p.collectionsBase)) },
         { title: t("payroll.gross"), key: "gross", align: "right", render: (_, p) => money(p.gross) },
         { title: t("payroll.deductions"), key: "deductions", align: "right",
             render: (_, p) => money(p.employeeContributions + p.its) },

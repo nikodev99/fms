@@ -5,8 +5,9 @@ import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useCancelEmailChange, useChangePassword, useProfile, useProfileActivity, useRequestEmailChange, useSessions,
-    useSignOutOthers, useSignOutSession, useUpdateProfile, type DeviceSession, type Profile } from "./api.ts";
+    useSignOutOthers, useSignOutSession, useUpdateProfile, type DeviceSession, type Profile } from "./api";
 import { ActivityTable } from "../team/Activity";
+import { Link } from "@tanstack/react-router";
 import { updateMe, useSession } from "@/lib/session";
 import { applyServerErrors } from "@/lib/forms";
 import { errorMessage } from "@/lib/errors";
@@ -88,14 +89,36 @@ function IdentityCard({ profile }: { profile: Profile }) {
                 <Form.Item label={t("user.role")}>
                     <Typography.Text>{t(`enum.Role.${profile.role}`)}</Typography.Text>
                 </Form.Item>
+                <Form.Item label={t("profile.salaried")}>
+                    <SalariedLine profile={profile} />
+                </Form.Item>
                 <Button type="primary" htmlType="submit" loading={isSubmitting} disabled={!isDirty}>{t("common.save")}</Button>
             </Form>
         </Section>
     );
 }
 
+/**
+ * Whether he is also paid a salary: the owner and the accountant (the payroll roles) open or create their own
+ * employee record from here; the others only see whether they have one.
+ */
+function SalariedLine({ profile }: { profile: Profile }) {
+    const payroll = profile.role === "OWNER" || profile.role === "ACCOUNTANT";
+    return (
+        <Space wrap size={8}>
+            {profile.salaried ? <Tag color="blue">{t("profile.salaried.yes")}</Tag>
+                : <Typography.Text type="secondary">{t("profile.salaried.no")}</Typography.Text>}
+            {payroll && (
+                <Link to="/payroll" search={{ tab: "employees", self: true }}>
+                    {profile.salaried ? t("profile.salaried.open") : t("profile.salaried.declare")}
+                </Link>
+            )}
+        </Space>
+    );
+}
+
 const emailSchema = z.object({
-    email: z.string().trim().min(1, required).email(t("validation.email")),
+    email: z.email(t("validation.email")).trim().min(1, required),
     password: z.string().min(1, required),
 });
 

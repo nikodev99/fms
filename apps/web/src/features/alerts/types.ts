@@ -2,8 +2,8 @@
 export interface AppAlert {
     key: string;
     severity: "CRITICAL" | "WARNING" | "INFO";
-    kind: "SETUP" | "DOCUMENT" | "MAINTENANCE" | "PAYMENT" | "DAILY_POINT" | "CLOSING";
-    /** Where it is fixed: "documents", "maintenance", "maintenance-events", "settings", "cash", "cash-closings". */
+    kind: "SETUP" | "DOCUMENT" | "MAINTENANCE" | "PAYMENT" | "DAILY_POINT" | "CLOSING" | "FUND";
+    /** Where it is fixed: "documents", "maintenance", "maintenance-events", "settings", "cash", "cash-closings", "funds". */
     route: string;
     titleKey: string;
     titleArgs: unknown[];
