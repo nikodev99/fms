@@ -8,6 +8,7 @@ import org.gu.fms.server.driver.DriverRepository;
 import org.gu.fms.server.finance.api.TransactionRequest;
 import org.gu.fms.server.finance.api.TransactionView;
 import org.gu.fms.server.finance.api.TransactionsView;
+import org.gu.fms.server.fund.FundChoice;
 import org.gu.fms.server.org.OrganizationEntity;
 import org.gu.fms.server.org.OrganizationService;
 import org.gu.fms.server.platform.crud.Inputs;
@@ -102,11 +103,16 @@ public class TransactionService {
         if (r.driverId() != null && drivers.findByIdAndOrganisationId(r.driverId(), org.getId()).isEmpty()) {
             errors.add(FieldError.of("driverId", "transaction.driver.unknown"));
         }
+        if (r.fundId() != null && r.direction() == TransactionDirection.OUTFLOW && !access.roleCanEdit(ModuleArea.FUNDS)) {
+            // the cashier records the outflow, the category says which fund pays it; choosing is the owner's
+            errors.add(FieldError.of("fundId", "fund.choice.role"));
+        }
         ValidationException.throwIfAny(errors);
         FinancialTransaction draft = new FinancialTransaction(null, 0, r.date(), null, r.direction(), r.categoryId(),
                 null, r.accountId(), Inputs.money(r.amount(), org.currencyUnit()), r.vehicleId(), r.driverId(),
                 r.label(), r.reference(), TransactionSource.MANUAL, null, null, null, null);
-        FinancialTransactionEntity saved = ledger.post(org, draft);
+        FinancialTransactionEntity saved = FundChoice.with(
+                r.direction() == TransactionDirection.OUTFLOW ? r.fundId() : null, () -> ledger.post(org, draft));
         return view(saved, names.load(org.getId()), org);
     }
 

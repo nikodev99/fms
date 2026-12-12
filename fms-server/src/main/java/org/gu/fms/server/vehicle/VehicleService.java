@@ -8,6 +8,7 @@ import org.gu.fms.domain.money.CurrencyUnit;
 import org.gu.fms.domain.vehicle.Vehicle;
 import org.gu.fms.domain.vehicle.VehicleRules;
 import org.gu.fms.domain.vehicle.VehicleStatus;
+import org.gu.fms.server.fund.FundService;
 import org.gu.fms.server.platform.error.NotFoundException;
 import org.gu.fms.server.platform.error.StaleDataException;
 import org.gu.fms.server.org.OrganizationEntity;
@@ -47,9 +48,14 @@ public class VehicleService {
     private final Clock clock;
     private final SettingsAccess access;
 
+    /** The km provisions follow a higher mileage (ADR SaaS-009); resolved at use. */
+    private final org.springframework.beans.factory.ObjectProvider<FundService> funds;
+
     public VehicleService(VehicleRepository vehicles, VehicleCategoryRepository categories,
                           OrganizationService organisations, SubscriptionGuard subscription, AuditLog audit,
-                          Clock clock, SettingsAccess access) {
+                          Clock clock, SettingsAccess access,
+                          org.springframework.beans.factory.ObjectProvider<FundService> funds) {
+        this.funds = funds;
         this.vehicles = vehicles;
         this.categories = categories;
         this.organisations = organisations;
@@ -125,6 +131,7 @@ public class VehicleService {
         VehicleView before = view(entity, org);
         VehicleStatus previousStatus = entity.getStatus();
         Long previousCategory = entity.getCategoryId();
+        Long previousMileage = entity.getCurrentMileage();
 
         Vehicle vehicle = VehicleRules.normalize(request.toDomain(id, entity.getVersion(), org.currencyUnit()));
         List<FieldError> errors = new ArrayList<>(VehicleRules.validate(vehicle, organisations.today(org)));
@@ -146,6 +153,7 @@ public class VehicleService {
 
         entity.apply(vehicle, clock.instant());
         entity = saveAndFlush(entity, vehicle);
+        mileageRaised(org, entity, previousMileage);
 
         VehicleView after = view(entity, org);
         audit.updated(AUDIT_TYPE, id, before, after, null);
@@ -183,9 +191,23 @@ public class VehicleService {
             return;
         }
         VehicleView before = view(entity, org);
+        Long previousMileage = entity.getCurrentMileage();
         entity.apply(entity.toDomain(org.currencyUnit()).withMileage(mileage), clock.instant());
         entity = vehicles.saveAndFlush(entity);
         audit.updated(AUDIT_TYPE, id, before, view(entity, org), reason);
+        mileageRaised(org, entity, previousMileage);
+    }
+
+    /** A higher mileage: the provisions per km take their share (no first reading: nothing to measure from). */
+    private void mileageRaised(OrganizationEntity org, VehicleEntity entity, Long previous) {
+        Long now = entity.getCurrentMileage();
+        if (previous == null || now == null || now <= previous) {
+            return;
+        }
+        FundService service = funds.getIfAvailable();
+        if (service != null) {
+            service.allocateKm(org, entity.getId(), organisations.today(org), previous, now, entity.getRegistration());
+        }
     }
 
     // ------------------------------------------------------------------ internals
@@ -240,7 +262,7 @@ public class VehicleService {
     private Map<Long, String> categoryNames(long organisationId) {
         return categories.findByOrganisationIdOrderBySortOrderAscNameAsc(organisationId).stream()
                 .collect(Collectors.toMap(VehicleCategoryEntity::getId, VehicleCategoryEntity::getName,
-                        (a, b) -> a));
+                        (a, _) -> a));
     }
 
     private static boolean matches(VehicleEntity v, String q) {

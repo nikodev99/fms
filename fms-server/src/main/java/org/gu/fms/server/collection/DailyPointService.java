@@ -14,6 +14,7 @@ import org.gu.fms.server.collection.api.ValidatePointRequest;
 import org.gu.fms.server.driver.DriverAssignmentRepository;
 import org.gu.fms.server.finance.Ledger;
 import org.gu.fms.server.finance.TreasuryNames;
+import org.gu.fms.server.fund.FundService;
 import org.gu.fms.server.org.OrganizationEntity;
 import org.gu.fms.server.org.OrganizationRepository;
 import org.gu.fms.server.org.OrganizationService;
@@ -32,11 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Collectors;
 
 /**
@@ -66,12 +63,17 @@ public class DailyPointService {
     private final AuditLog audit;
     private final Clock clock;
 
+    /** The collections of a validated batch are shared out in the funds (ADR SaaS-009); resolved at use. */
+    private final org.springframework.beans.factory.ObjectProvider<FundService> funds;
+
     public DailyPointService(DailyPointRepository points, CollectionEntryRepository collections,
                              DriverAssignmentRepository assignments, VehicleRepository vehicles,
                              DriverLedgerService driverLedger, Ledger ledger, TreasuryNames names,
                              CollectionPolicyService policies, OperationsSettingsService operations,
                              OrganizationService organisations, OrganizationRepository organisationRepository,
-                             SettingsAccess access, AuditLog audit, Clock clock) {
+                             SettingsAccess access, AuditLog audit, Clock clock,
+                             org.springframework.beans.factory.ObjectProvider<FundService> funds) {
+        this.funds = funds;
         this.points = points;
         this.collections = collections;
         this.assignments = assignments;
@@ -174,7 +176,9 @@ public class DailyPointService {
         CurrencyUnit currency = org.currencyUnit();
         Instant now = clock.instant();
         String user = ledger.user();
+        List<FundService.Validated> batch = new ArrayList<>();
         for (DailyPointPlanner.Row r : todo) {
+            batch.add(new FundService.Validated(r.driverId(), r.received()));
             ValidatePointRequest.Decision decision = decisions.get(r.driverId());
             DaySituation situation = decision == null || decision.situation() == null ? DaySituation.NORMAL
                     : decision.situation();
@@ -186,6 +190,10 @@ public class DailyPointService {
             driverLedger.post(org, r.driverId(), day, LedgerRubric.SHORTAGE,
                     DailyPointRules.shortageMovement(saved.toDomain(currency)), LedgerSource.DAILY_POINT,
                     saved.getId(), "Point du " + DisplayFormats.date(day));
+        }
+        FundService fundService = funds.getIfAvailable();
+        if (fundService != null) {
+            fundService.allocateDay(org, day, batch);
         }
         return day(day);
     }
@@ -205,7 +213,7 @@ public class DailyPointService {
         Map<LocalDate, Map<Long, Long>> firstVehicle = new HashMap<>();
         List<CollectionEntryEntity> entries = new ArrayList<>(
                 collections.findByOrganisationIdAndDateBetweenOrderByDateDescIdDesc(org.getId(), from, to));
-        entries.sort((a, b) -> Long.compare(a.getId(), b.getId()));
+        entries.sort(Comparator.comparingLong(CollectionEntryEntity::getId));
         for (CollectionEntryEntity c : entries) {
             received.computeIfAbsent(c.getDate(), k -> new LinkedHashMap<>()).merge(c.getDriverId(), c.signed(), Long::sum);
             firstVehicle.computeIfAbsent(c.getDate(), k -> new LinkedHashMap<>()).putIfAbsent(c.getDriverId(), c.getVehicleId());

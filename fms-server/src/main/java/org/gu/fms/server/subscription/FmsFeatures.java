@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * Feature keys of the FMS catalogue (gu-subscription) that the code gates. The plan that includes each one is
  * configured in application.yml ({@code gu.subscription.catalog}), never here: this class only names the keys.
- * <p>
+ *
  * Basic features are not listed: every plan has them, so nothing is gated (application.yml: Basic features = []).
  */
 public final class FmsFeatures {
@@ -22,8 +22,36 @@ public final class FmsFeatures {
      */
     public static final String ADVANCED_PROVISIONS = "advanced_provisions";
 
-    /** Features shown by Settings (locked fields carry the plans that unlock them). */
-    public static final List<String> SETTINGS = List.of(REPAIR_THRESHOLD, ADVANCED_PROVISIONS);
+    /**
+     * Funds (GL): every provision, the salaries and each loan have their envelope on the real cash, filled at the
+     * validation of the daily points, used by the outflows; the rest is the owner's (ADR SaaS-009, Standard).
+     */
+    public static final String FUND_ACCOUNTING = "fund_accounting";
+
+    /**
+     * Advanced loans: each loan has its fund, an instalment is paid by it or by the owner's fund only, statement of
+     * the loan (paid, remaining, cover of the next instalment) (ADR SaaS-009, Standard).
+     */
+    public static final String ADVANCED_LOANS = "advanced_loans";
+
+    /** True profit of each vehicle: revenue, costs, repairs, salaries and financing (Standard). */
+    public static final String VEHICLE_PROFITABILITY = "vehicle_profitability";
+
+    /** Drivers compared over a period with regularity and projection to its end (Standard). */
+    public static final String DRIVER_COMPARISON = "driver_comparison";
+
+    /** This month against the same month last year, year to date against last year (Standard). */
+    public static final String PERIOD_COMPARISON = "period_comparison";
+
+    /** Simple cash forecast: "will I have enough money next month?" (Standard; the advanced one is Premium). */
+    public static final String CASH_FORECAST = "cash_forecast";
+
+    /**
+     * Features the web reads from the access view (GET /api/settings/access): locked fields and pages carry the
+     * plans that unlock them.
+     */
+    public static final List<String> SETTINGS = List.of(REPAIR_THRESHOLD, ADVANCED_PROVISIONS, FUND_ACCOUNTING,
+            ADVANCED_LOANS, VEHICLE_PROFITABILITY, DRIVER_COMPARISON, PERIOD_COMPARISON, CASH_FORECAST);
 
     private FmsFeatures() {
     }

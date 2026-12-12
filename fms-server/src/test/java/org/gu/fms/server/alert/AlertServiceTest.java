@@ -13,6 +13,7 @@ import org.gu.fms.domain.vehicle.VehicleStatus;
 import org.gu.fms.server.doc.ComplianceService;
 import org.gu.fms.server.doc.api.ComplianceRowView;
 import org.gu.fms.server.doc.api.DocumentView;
+import org.gu.fms.server.fund.FundService;
 import org.gu.fms.server.main.MaintenancePlanService;
 import org.gu.fms.server.main.MaintenanceTypeEntity;
 import org.gu.fms.server.settings.*;
@@ -35,8 +36,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class AlertServiceTest {
 
+    /** Funds below zero returned by the stand-in fund service. */
+    private static List<FundService.Shortfall> shortfalls = List.of();
+
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 7);
     private static final Instant NOW = Instant.parse("2026-12-07T08:00:00Z");
+
+    @Test
+    void aNegativeFundWarnsWithoutBlocking() {
+        shortfalls = List.of(new FundService.Shortfall(5, "Entretien", "35 000 FCFA"));
+        try {
+            AppAlert alert = only(service(true, List.of(), List.of(), true, true).collect());
+            assertEquals("fund:5", alert.key());
+            assertEquals(AppAlert.Kind.FUND, alert.kind());
+            assertEquals(AppAlert.Severity.WARNING, alert.severity());
+            assertFalse(alert.blocking());
+            assertEquals(List.of("Entretien"), alert.titleArgs());
+            assertEquals(List.of("35 000 FCFA"), alert.detailArgs());
+        } finally {
+            shortfalls = List.of();
+        }
+    }
 
     // ------------------------------------------------------------------ start date
 
@@ -210,7 +230,14 @@ class AlertServiceTest {
                 return treasuryAlerts;
             }
         };
-        return new AlertService(compliance, maintenance, operations, access, treasury);
+        FundService funds = new FundService(
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null) {
+            @Override
+            public List<Shortfall> negative() {
+                return shortfalls;
+            }
+        };
+        return new AlertService(compliance, maintenance, operations, access, treasury, funds);
     }
 
     private static ComplianceRowView row(DocumentSubject subject, boolean inService, DocumentStatus status,

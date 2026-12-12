@@ -62,6 +62,10 @@ public class TransactionCategoryEntity implements TenantEntity<TransactionCatego
     @Column(nullable = false)
     private boolean active = true;
 
+    /** Fund (GL) that pays the outflows of this category by default (Standard, ADR SaaS-009); null = the owner's. */
+    @Column(name = "fund_id")
+    private Long fundId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -97,6 +101,10 @@ public class TransactionCategoryEntity implements TenantEntity<TransactionCatego
 
     @Override
     public Long getId() { return id; }
+
+    public Long getFundId() { return fundId; }
+
+    public void setFundId(Long fundId) { this.fundId = fundId; }
     @Override
     public Long getOrganisationId() { return organisationId; }
     @Override

@@ -9,6 +9,11 @@ import java.time.LocalDate;
  *
  * @param amount minor units, always positive (the direction gives the sign)
  */
+/**
+ * A direct entry. {@code fundId} (funds, Standard): the fund that pays an outflow — null = the default (the
+ * category's), 0 = the owner's; ignored without funds.
+ */
 public record TransactionRequest(LocalDate date, TransactionDirection direction, Long categoryId, Long accountId,
-                                 Long amount, Long vehicleId, Long driverId, String label, String reference) {
+                                 Long amount, Long vehicleId, Long driverId, String label, String reference,
+                                 Long fundId) {
 }

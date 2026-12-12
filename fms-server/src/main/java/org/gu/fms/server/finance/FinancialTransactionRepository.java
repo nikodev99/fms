@@ -86,6 +86,17 @@ public interface FinancialTransactionRepository extends TenantRepository<Financi
     List<Object[]> monthlyTotals(@Param("org") long organisationId, @Param("from") LocalDate from,
                                  @Param("to") LocalDate to);
 
+    /**
+     * Totals of [from, to] recorded on a vehicle, grouped by vehicle, category, nature, direction and whether they pay
+     * an intervention (vehicle profitability): [vehicle id, category id, nature, direction, repair (0/1), signed].
+     */
+    @Query(nativeQuery = true, value = "select vehicle_id, category_id, nature, direction,"
+            + " cast(case when source = 'MAINTENANCE' then 1 else 0 end as integer), cast(sum(" + SIGNED + ") as bigint)"
+            + " from financial_transaction where organisation_id = :org and vehicle_id is not null"
+            + " and tx_date between :from and :to group by 1, 2, 3, 4, 5")
+    List<Object[]> vehicleTotals(@Param("org") long organisationId, @Param("from") LocalDate from,
+                                 @Param("to") LocalDate to);
+
     List<FinancialTransactionEntity> findTop8ByOrganisationIdAndDateBetweenOrderByDateDescIdDesc(Long organisationId,
                                                                                                  LocalDate from, LocalDate to);
 

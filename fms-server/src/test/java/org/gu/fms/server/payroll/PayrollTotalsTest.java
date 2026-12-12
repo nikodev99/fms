@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class PayrollTotalsTest {
 
     private static PayslipView slip(PayslipStatus status, long gross, long net, long recovered, long employer) {
-        return new PayslipView(1L, 0, "2026-11", 1L, "Driver", PayScheme.FIXED, null, gross, 30, 30, 0, gross, 0, 0, null,
+        return new PayslipView(1L, 0, "2026-11", 1L, null, "Driver", null, PayScheme.FIXED, null, gross, 30, 30, 0, gross, 0, 0, null,
                 gross, 0, 0, BigDecimal.ONE, net + recovered, recovered, 0, 0, null, net, employer, gross + employer,
                 status, null, null, null, null, null, null, null, null, List.of(), null, null, null,
                 new PayslipView.DebtsView(0, 0, 0), List.of(), "XAF");

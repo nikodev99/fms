@@ -11,13 +11,17 @@ import java.util.List;
 /**
  * A payslip with every figure computed by the server (minor units of {@code currency}).
  *
+ * @param driverId         the payee when he is a driver; {@code employeeId} when he is another employee (one of
+ *                         the two)
+ * @param jobTitle         job of an employee, null for a driver
  * @param maxAdvance       for a draft: the largest advance recovery proposed (a recovery can only be lowered)
  * @param debts            what the driver owes today (driver account), for the recoveries
  * @param warnings         message keys of the calculation (ITS scale missing, negative net…)
- * @param fixedDays        days of the month paid in fixed salary (pro rata in the month of the start date or of the
+ * @param fixedDays        days of the month paid in fixed salary (prorata in the month of the start date or of the
  *                         hiring), out of {@code monthDays}
  */
-public record PayslipView(Long id, long version, String period, Long driverId, String driverName, PayScheme payScheme,
+public record PayslipView(Long id, long version, String period, Long driverId, Long employeeId, String payeeName,
+                          String jobTitle, PayScheme payScheme,
                           Integer commissionBp, Long fixedSalary, int fixedDays, int monthDays,
                           long collectionsBase, long fixedPart,
                           long commission, long adjustment, String adjustmentReason, long gross,

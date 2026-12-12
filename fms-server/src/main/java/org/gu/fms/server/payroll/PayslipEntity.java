@@ -43,8 +43,12 @@ public class PayslipEntity {
     @Column(nullable = false, updatable = false)
     private LocalDate period;
 
-    @Column(name = "driver_id", nullable = false, updatable = false)
+    @Column(name = "driver_id", updatable = false)
     private Long driverId;
+
+    /** The payee when he is an employee (driver_id null then). */
+    @Column(name = "employee_id", updatable = false)
+    private Long employeeId;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "pay_scheme", nullable = false, length = 25)
@@ -136,9 +140,15 @@ public class PayslipEntity {
     }
 
     public PayslipEntity(long organisationId, Payslip p, Instant now) {
+        this(organisationId, p, null, now);
+    }
+
+    /** A payslip of an employee ({@code p.driverId()} null). */
+    public PayslipEntity(long organisationId, Payslip p, Long employeeId, Instant now) {
         this.organisationId = organisationId;
         this.period = p.period().atDay(1);
         this.driverId = p.driverId();
+        this.employeeId = employeeId;
         this.createdAt = now;
         apply(p, now);
     }
@@ -193,6 +203,8 @@ public class PayslipEntity {
     public long getVersion() { return version; }
     public YearMonth getPeriod() { return YearMonth.from(period); }
     public Long getDriverId() { return driverId; }
+
+    public Long getEmployeeId() { return employeeId; }
     public PayslipStatus getStatus() { return status; }
     public long getNetPayable() { return netPayable; }
     public long getGross() { return gross; }

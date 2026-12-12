@@ -38,7 +38,9 @@ public record AppAlert(String key, Severity severity, Kind kind, String route, S
         /** Daily points not validated. */
         DAILY_POINT,
         /** Closing period ended and not closed. */
-        CLOSING
+        CLOSING,
+        /** A fund (GL) below zero: it paid more than it held (ADR SaaS-009). */
+        FUND
     }
 
     public enum OutOfService { VEHICLE, DRIVER }

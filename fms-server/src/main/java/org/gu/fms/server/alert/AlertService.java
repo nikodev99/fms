@@ -7,6 +7,7 @@ import org.gu.fms.domain.maintenance.MaintenancePlan;
 import org.gu.fms.domain.vehicle.VehicleStatus;
 import org.gu.fms.server.doc.ComplianceService;
 import org.gu.fms.server.doc.api.ComplianceRowView;
+import org.gu.fms.server.fund.FundService;
 import org.gu.fms.server.main.MaintenancePlanService;
 import org.gu.fms.server.platform.crud.DisplayFormats;
 import org.gu.fms.server.settings.*;
@@ -38,9 +39,12 @@ public class AlertService {
     private final OperationsSettingsService operations;
     private final SettingsAccess access;
     private final TreasuryAlerts treasury;
+    private final FundService funds;
 
     public AlertService(ComplianceService compliance, MaintenancePlanService maintenance,
-                        OperationsSettingsService operations, SettingsAccess access, TreasuryAlerts treasury) {
+                        OperationsSettingsService operations, SettingsAccess access, TreasuryAlerts treasury,
+                        FundService funds) {
+        this.funds = funds;
         this.treasury = treasury;
         this.compliance = compliance;
         this.maintenance = maintenance;
@@ -57,6 +61,11 @@ public class AlertService {
         for (TreasuryAlerts.Raw r : treasury.collect()) {
             alerts.add(alert(r.key(), r.severity(), r.kind(), r.route(), r.area(), r.titleKey(), r.titleArgs(),
                     r.detailKey(), r.detailArgs(), r.vehicleId(), null, r.date()));
+        }
+        for (FundService.Shortfall f : funds.negative()) {
+            alerts.add(alert("fund:" + f.fundId(), AppAlert.Severity.WARNING, AppAlert.Kind.FUND, "funds",
+                    ModuleArea.TREASURY_CONTROL, "alert.fund.negative.title", List.of(f.name()),
+                    "alert.fund.negative.detail", List.of(f.shortfall()), null, null, null));
         }
         alerts.sort(Comparator.comparing(AppAlert::severity)
                 .thenComparing(a -> a.date() == null ? LocalDate.MAX : a.date()));

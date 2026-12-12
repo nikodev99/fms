@@ -6,6 +6,7 @@ import org.gu.fms.domain.common.ValidationException;
 import org.gu.fms.domain.security.AccountRules;
 import org.gu.fms.server.account.RefreshTokenEntity.RevokeReason;
 import org.gu.fms.server.account.api.TeamViews;
+import org.gu.fms.server.employee.EmployeeRepository;
 import org.gu.fms.server.platform.mail.EmailTemplates;
 import org.gu.fms.server.platform.mail.MailOutbox;
 import org.gu.fms.server.platform.security.*;
@@ -42,12 +43,15 @@ public class ProfileService {
     private final SecurityProperties properties;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final EmployeeRepository employees;
 
     public ProfileService(UserAccountRepository users, MembershipRepository memberships,
                           EmailChangeRepository emailChanges, RefreshTokenRepository refreshTokens,
                           SecurityEventRepository eventRepository, Sessions sessions, SecurityEvents events,
                           PasswordHasher passwords, SecretTokens tokens, MailOutbox mail, EmailTemplates templates,
-                          SecurityProperties properties, TransactionTemplate tx, Clock clock) {
+                          SecurityProperties properties, TransactionTemplate tx, Clock clock,
+                          EmployeeRepository employees) {
+        this.employees = employees;
         this.users = users;
         this.memberships = memberships;
         this.emailChanges = emailChanges;
@@ -71,7 +75,8 @@ public class ProfileService {
         String pending = emailChanges.findOpen(u.getId()).stream().filter(c -> c.isOpen(now))
                 .map(EmailChangeEntity::getNewEmail).findFirst().orElse(null);
         return new TeamViews.ProfileView(u.getId(), u.getFullName(), u.getEmail(), u.getPhone(), caller.role(),
-                u.isTwoFactorEnabled(), pending, u.getLastLoginAt());
+                u.isTwoFactorEnabled(), pending, u.getLastLoginAt(),
+                employees.existsByOrganisationIdAndUserId(caller.organisationId(), u.getId()));
     }
 
     public TeamViews.ProfileView update(String rawFullName, String rawPhone, ClientInfo client) {
@@ -87,7 +92,7 @@ public class ProfileService {
             TextRules.phone(errors, "phone", phone);
         }
         ValidationException.throwIfAny(errors);
-        tx.executeWithoutResult(status -> {
+        tx.executeWithoutResult(_ -> {
             UserAccountEntity u = users.lockById(caller.userId()).orElseThrow();
             u.rename(fullName, phone, clock.instant());
             events.record(u.getId(), caller.organisationId(), SecurityEvents.PROFILE_UPDATED, client, null);
@@ -108,11 +113,11 @@ public class ProfileService {
         }
         ValidationException.throwIfAny(errors);
         String hash = passwords.hash(next);
-        tx.executeWithoutResult(status -> {
+        tx.executeWithoutResult(_ -> {
             Instant now = clock.instant();
             UserAccountEntity locked = users.lockById(caller.userId()).orElseThrow();
             locked.changePassword(hash, now);
-            sessions.revokeOthers(caller.userId(), caller.sessionId(), RefreshTokenEntity.RevokeReason.PASSWORD_CHANGED, now);
+            sessions.revokeOthers(caller.userId(), caller.sessionId(), RevokeReason.PASSWORD_CHANGED, now);
             events.record(caller.userId(), caller.organisationId(), SecurityEvents.PASSWORD_CHANGED, client, null);
             mail.enqueue(templates.passwordChanged(locked.getEmail(), locked.getFullName()));
         });
@@ -135,7 +140,7 @@ public class ProfileService {
         if (users.existsByEmail(email)) {
             throw ValidationException.of(FieldError.of("email", "profile.email.taken"));
         }
-        tx.executeWithoutResult(status -> {
+        tx.executeWithoutResult(_ -> {
             Instant now = clock.instant();
             emailChanges.findOpen(u.getId()).forEach(c -> c.cancel(now));
             String token = tokens.newToken();
@@ -150,7 +155,7 @@ public class ProfileService {
 
     public TeamViews.ProfileView cancelEmailChange() {
         AuthenticatedUser caller = AuthenticatedUser.current();
-        tx.executeWithoutResult(status -> emailChanges.findOpen(caller.userId())
+        tx.executeWithoutResult(_ -> emailChanges.findOpen(caller.userId())
                 .forEach(c -> c.cancel(clock.instant())));
         return profile();
     }
@@ -161,7 +166,7 @@ public class ProfileService {
             throw AuthException.tokenInvalid();
         }
         Instant now = clock.instant();
-        tx.execute(status -> {
+        tx.execute(_ -> {
             EmailChangeEntity change = emailChanges.lockByTokenHash(tokens.hash(token))
                     .orElseThrow(AuthException::tokenInvalid);
             if (change.getUsedAt() != null || !change.isOpen(now)) {
@@ -219,7 +224,7 @@ public class ProfileService {
         if (!mine) {
             throw ValidationException.of(FieldError.of(null, "profile.session.unknown"));
         }
-        tx.executeWithoutResult(status -> {
+        tx.executeWithoutResult(_ -> {
             refreshTokens.revokeFamily(family, RevokeReason.SIGNED_OUT_REMOTELY, now);
             events.record(caller.userId(), caller.organisationId(), SecurityEvents.SESSION_SIGNED_OUT, client,
                     Map.of("devices", 1));
@@ -228,7 +233,7 @@ public class ProfileService {
 
     public int signOutOthers(ClientInfo client) {
         AuthenticatedUser caller = AuthenticatedUser.current();
-        Integer count = tx.execute(status -> {
+        Integer count = tx.execute(_ -> {
             int n = sessions.revokeOthers(caller.userId(), caller.sessionId(), RevokeReason.SIGNED_OUT_REMOTELY,
                     clock.instant());
             events.record(caller.userId(), caller.organisationId(), SecurityEvents.SESSION_SIGNED_OUT, client,

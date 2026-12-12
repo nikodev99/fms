@@ -6,6 +6,7 @@ import org.gu.fms.domain.common.TextRules;
 import org.gu.fms.domain.common.ValidationException;
 import org.gu.fms.domain.driver.Driver;
 import org.gu.fms.domain.driver.Driver.DriverStatus;
+import org.gu.fms.domain.employee.Employee;
 import org.gu.fms.domain.finance.*;
 import org.gu.fms.domain.loan.*;
 import org.gu.fms.domain.money.CurrencyUnit;
@@ -15,6 +16,7 @@ import org.gu.fms.server.collection.CollectionEntryRepository;
 import org.gu.fms.server.collection.DriverLedgerService;
 import org.gu.fms.server.driver.DriverEntity;
 import org.gu.fms.server.driver.DriverRepository;
+import org.gu.fms.server.employee.EmployeeService;
 import org.gu.fms.server.finance.*;
 import org.gu.fms.server.loan.api.*;
 import org.gu.fms.server.org.OrganizationEntity;
@@ -43,8 +45,10 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Monthly payroll of the drivers (desktop PayrollService, ADR desktop-003 #14-#15, ADR SaaS-007). The calculation is
- * the shared {@link PayrollCalculator}; here: its inputs, the life of a payslip and its financial effects.
+ * Monthly payroll of the drivers and of the other employees (desktop PayrollService, ADR desktop-003 #14-#15, ADR
+ * SaaS-007 and SaaS-009). The calculation is the shared {@link PayrollCalculator}; here: its inputs, the life of a
+ * payslip and its financial effects. An employee has a fixed monthly salary only: no commission, no driver account
+ * (nothing recovered).
  * <ul>
  *   <li>Prepare: a draft per active driver (or driver who paid during the month), from the first month handled in
  *       FMS (first full month after the start date) to the current month.</li>
@@ -67,6 +71,7 @@ public class PayrollService {
     private final PayslipRepository payslips;
     private final PayslipLineRepository lines;
     private final DriverRepository drivers;
+    private final EmployeeService employees;
     private final CollectionEntryRepository collections;
     private final PayrollContributionRepository contributions;
     private final ItsBandRepository itsBands;
@@ -83,7 +88,7 @@ public class PayrollService {
     private final Clock clock;
 
     public PayrollService(PayslipRepository payslips, PayslipLineRepository lines, DriverRepository drivers,
-                          CollectionEntryRepository collections, PayrollContributionRepository contributions,
+                          EmployeeService employees, CollectionEntryRepository collections, PayrollContributionRepository contributions,
                           ItsBandRepository itsBands, ItsSettingsService its, RecoveryPolicyService policy,
                           OperationsSettingsService operations, DriverLedgerService driverLedger, Ledger ledger,
                           TreasuryNames names, OrganizationService organisations, SettingsAccess access,
@@ -91,6 +96,7 @@ public class PayrollService {
         this.payslips = payslips;
         this.lines = lines;
         this.drivers = drivers;
+        this.employees = employees;
         this.collections = collections;
         this.contributions = contributions;
         this.itsBands = itsBands;
@@ -118,7 +124,8 @@ public class PayrollService {
         YearMonth current = YearMonth.from(organisations.today(org));
         List<PayslipEntity> found = payslips.findByOrganisationIdAndPeriodOrderByIdAsc(org.getId(), period.atDay(1));
         List<PayslipView> rows = views(org, found);
-        rows = rows.stream().sorted((a, b) -> String.CASE_INSENSITIVE_ORDER.compare(a.driverName(), b.driverName()))
+        rows = rows.stream().sorted(java.util.Comparator.comparing((PayslipView v) -> v.employeeId() != null)
+                        .thenComparing(PayslipView::payeeName, String.CASE_INSENSITIVE_ORDER))
                 .toList();
         boolean preparable = first != null && !period.isBefore(first) && !period.isAfter(current);
         return new PayrollView(period.toString(), first == null ? null : first.toString(), preparable, rows,
@@ -128,7 +135,7 @@ public class PayrollService {
     public PayslipView get(long id) {
         requireRead();
         OrganizationEntity org = organisations.current();
-        return views(org, List.of(find(org, id))).getFirst();
+        return views(org, List.of(find(org, id))).get(0);
     }
 
     static PayrollView.Totals totals(List<PayslipView> rows) {
@@ -197,10 +204,23 @@ public class PayrollService {
             if (active(org, period, id) != null || !byId.containsKey(id)) {
                 continue;
             }
-            Driver d = byId.get(id).toDomain(currency);
-            PayrollResult r = PayrollCalculator.calculate(input(org, period, d, zero, null));
-            Payslip draft = Payslip.draft(null, 0, period, id, d.payScheme(), base(org, period, id), zero, null, null, r);
+            Subject subject = Subject.of(byId.get(id).toDomain(currency));
+            PayrollResult r = PayrollCalculator.calculate(input(org, period, subject, zero, null));
+            Payslip draft = Payslip.draft(null, 0, period, id, subject.payee().payScheme(), base(org, period, subject),
+                    zero, null, null, r);
             PayslipEntity saved = payslips.saveAndFlush(new PayslipEntity(org.getId(), draft, clock.instant()));
+            writeLines(org, saved.getId(), r.lines());
+            audit.created(AUDIT_TYPE, saved.getId(), snapshot(saved));
+        }
+        for (Employee e : employees.payable(org, period)) {
+            if (payslips.findFirstByOrganisationIdAndPeriodAndEmployeeIdAndStatusNot(org.getId(), period.atDay(1),
+                    e.id(), PayslipStatus.CANCELLED).isPresent()) {
+                continue;
+            }
+            Subject subject = Subject.of(e);
+            PayrollResult r = PayrollCalculator.calculate(input(org, period, subject, zero, null));
+            Payslip draft = Payslip.draft(null, 0, period, null, e.payScheme(), zero, zero, null, null, r);
+            PayslipEntity saved = payslips.saveAndFlush(new PayslipEntity(org.getId(), draft, e.id(), clock.instant()));
             writeLines(org, saved.getId(), r.lines());
             audit.created(AUDIT_TYPE, saved.getId(), snapshot(saved));
         }
@@ -218,7 +238,7 @@ public class PayrollService {
             throw new StaleDataException(AUDIT_TYPE, id, r.version());
         }
         Payslip p = entity.toDomain(currency, List.of());
-        Driver d = driver(org, p.driverId());
+        Subject d = subject(org, entity);
         Money zero = Money.zero(currency);
         Money adjustment = r.adjustment() == null ? zero : Money.of(r.adjustment(), currency);
         String reason = TextRules.normalize(r.adjustmentReason());
@@ -241,7 +261,7 @@ public class PayrollService {
         ValidationException.throwIfAny(errors);
         PayrollResult result = lowered ? PayrollCalculator.calculate(input(org, p.period(), d, adjustment, wanted)) : probe;
         store(org, entity, d, adjustment, reason, lowered ? note : null, result);
-        return views(org, List.of(entity)).getFirst();
+        return views(org, List.of(entity)).get(0);
     }
 
     // ------------------------------------------------------------------ validation, payment, cancellation
@@ -256,11 +276,11 @@ public class PayrollService {
         access.requireEdit(ModuleArea.PAYROLL_CONTROL);
         OrganizationEntity org = organisations.current();
         PayslipEntity entity = draftOrFail(org, id);
-        Driver d = driver(org, entity.getDriverId());
+        Subject d = subject(org, entity);
         Live live = live(org, entity.toDomain(org.currencyUnit(), List.of()), d);
         Payslip fresh = live.payslip();
         if (r == null || r.expectedNetPayable() == null || r.expectedGross() == null
-                || !r.expectedNetPayable().equals(fresh.netPayable().minor()) || !r.expectedGross().equals(fresh.gross().minor())) {
+                || r.expectedNetPayable() != fresh.netPayable().minor() || r.expectedGross() != fresh.gross().minor()) {
             throw ValidationException.of(FieldError.of(null, "payroll.changedReview"));
         }
         if (fresh.netPayable().isNegative()) {
@@ -270,17 +290,19 @@ public class PayrollService {
         Payslip validated = entity.toDomain(org.currencyUnit(), List.of()).validated(currentUser.name(), clock.instant());
         entity.apply(validated, clock.instant());
         payslips.saveAndFlush(entity);
-        LocalDate today = organisations.today(org);
-        String label = "Retenue sur salaire " + fresh.period();
-        driverLedger.post(org, fresh.driverId(), today, LedgerRubric.ADVANCE, -fresh.advanceRecovered().minor(),
-                LedgerSource.PAYROLL, id, label);
-        driverLedger.post(org, fresh.driverId(), today, LedgerRubric.SHORTAGE, -fresh.shortageRecovered().minor(),
-                LedgerSource.PAYROLL, id, label);
-        driverLedger.post(org, fresh.driverId(), today, LedgerRubric.OTHER_DEBT, -fresh.otherDebtRecovered().minor(),
-                LedgerSource.PAYROLL, id, label);
+        if (d.driverId() != null) {
+            LocalDate today = organisations.today(org);
+            String label = "Retenue sur salaire " + fresh.period();
+            driverLedger.post(org, d.driverId(), today, LedgerRubric.ADVANCE, -fresh.advanceRecovered().minor(),
+                    LedgerSource.PAYROLL, id, label);
+            driverLedger.post(org, d.driverId(), today, LedgerRubric.SHORTAGE, -fresh.shortageRecovered().minor(),
+                    LedgerSource.PAYROLL, id, label);
+            driverLedger.post(org, d.driverId(), today, LedgerRubric.OTHER_DEBT, -fresh.otherDebtRecovered().minor(),
+                    LedgerSource.PAYROLL, id, label);
+        }
         audit.updated(AUDIT_TYPE, id, Map.of("status", PayslipStatus.DRAFT.name()),
                 Map.of("status", PayslipStatus.VALIDATED.name(), "netPayable", fresh.netPayable().minor()), null);
-        return views(org, List.of(entity)).getFirst();
+        return views(org, List.of(entity)).get(0);
     }
 
     /** Records the payment made outside the application: an outflow linked to the payslip (owner). */
@@ -302,10 +324,11 @@ public class PayrollService {
             TextRules.required(errors, "accountId", r.accountId());
             TextRules.required(errors, "date", r.date());
             ValidationException.throwIfAny(errors);
-            Driver d = driver(org, p.driverId());
+            Subject d = subject(org, entity);
             FinancialTransactionEntity posted = ledger.post(org, new FinancialTransaction(null, 0, r.date(), null,
                     TransactionDirection.OUTFLOW, ledger.system(org, SystemCategory.NET_SALARY).getId(), null,
-                    r.accountId(), p.netPayable(), null, d.id(), "Salaire " + p.period() + " — " + d.displayName(),
+                    r.accountId(), p.netPayable(), null, d.driverId(),
+                    "Salaire " + p.period() + " — " + d.payee().displayName(),
                     reference, TransactionSource.PAYROLL, id, null, null, null));
             paid = p.paid(r.date(), r.accountId(), reference, posted.getId());
         }
@@ -313,7 +336,7 @@ public class PayrollService {
         payslips.saveAndFlush(entity);
         audit.updated(AUDIT_TYPE, id, Map.of("status", PayslipStatus.VALIDATED.name()),
                 Map.of("status", PayslipStatus.PAID.name(), "amount", p.netPayable().minor()), reference);
-        return views(org, List.of(entity)).getFirst();
+        return views(org, List.of(entity)).get(0);
     }
 
     /**
@@ -341,7 +364,7 @@ public class PayrollService {
     public PayslipView reversePayment(long id, String reasonInput) {
         OrganizationEntity org = organisations.current();
         reversePayment(org, id, reason(reasonInput, "transaction.reversal.reasonRequired"));
-        return views(org, List.of(find(org, id))).getFirst();
+        return views(org, List.of(find(org, id))).get(0);
     }
 
     /** Cancels a draft or a validated payslip not paid (owner); validated recoveries go back to the driver account. */
@@ -366,25 +389,42 @@ public class PayrollService {
         payslips.saveAndFlush(entity);
         audit.updated(AUDIT_TYPE, id, Map.of("status", p.status().name()),
                 Map.of("status", PayslipStatus.CANCELLED.name()), text);
-        return views(org, List.of(entity)).getFirst();
+        return views(org, List.of(entity)).get(0);
     }
 
     // ------------------------------------------------------------------ calculation
 
-    private PayrollInput input(OrganizationEntity org, YearMonth period, Driver d, Money adjustment,
+    private PayrollInput input(OrganizationEntity org, YearMonth period, Subject d, Money adjustment,
                                Recoveries requested) {
         CurrencyUnit currency = org.currencyUnit();
-        return new PayrollInput(period, d, base(org, period, d.id()), adjustment,
+        return new PayrollInput(period, d.payee(), base(org, period, d), adjustment,
                 contributions.findByOrganisationIdOrderByCodeAscEffectiveFromDesc(org.getId()).stream()
                         .map(c -> c.toDomain(currency)).toList(),
                 its.current(),
                 itsBands.findByOrganisationId(org.getId()).stream().map(b -> b.toDomain(currency)).toList(),
-                driverLedger.balance(org, d.id()), policy.current(), requested, operations.current().startDate());
+                d.driverId() == null ? null : driverLedger.balance(org, d.driverId()), policy.current(), requested,
+                operations.current().startDate());
     }
 
-    private Money base(OrganizationEntity org, YearMonth period, long driverId) {
-        return Money.of(collections.receivedBetween(org.getId(), driverId, period.atDay(1), period.atEndOfMonth()),
+    /** Collections of the month of a driver (base of his commission); zero for an employee. */
+    private Money base(OrganizationEntity org, YearMonth period, Subject d) {
+        if (d.driverId() == null) {
+            return Money.zero(org.currencyUnit());
+        }
+        return Money.of(collections.receivedBetween(org.getId(), d.driverId(), period.atDay(1), period.atEndOfMonth()),
                 org.currencyUnit());
+    }
+
+    /** Who a payslip pays: a driver or an employee. */
+    record Subject(Payee payee, Long driverId, Long employeeId) {
+
+        static Subject of(Driver d) {
+            return new Subject(d, d.id(), null);
+        }
+
+        static Subject of(Employee e) {
+            return new Subject(e, null, e.id());
+        }
     }
 
     /** A draft computed now; its maximum recoveries and warnings. */
@@ -395,22 +435,22 @@ public class PayrollService {
      * A draft is always shown with today's figures (collections of the month, settings, driver account): nothing to
      * recompute by hand. The recoveries chosen by the user are kept, lowered to the new proposal if needed.
      */
-    private Live live(OrganizationEntity org, Payslip p, Driver d) {
+    private Live live(OrganizationEntity org, Payslip p, Subject d) {
         Recoveries wanted = requested(p);
         PayrollResult probe = PayrollCalculator.calculate(input(org, p.period(), d, p.adjustment(), null));
         Recoveries clamped = wanted == null ? null : clamp(wanted, probe.maxRecoveries());
         PayrollResult r = clamped == null ? probe
                 : PayrollCalculator.calculate(input(org, p.period(), d, p.adjustment(), clamped));
-        Payslip computed = Payslip.draft(p.id(), p.version(), p.period(), p.driverId(), d.payScheme(),
-                base(org, p.period(), d.id()), p.adjustment(), p.adjustmentReason(), p.recoveryNote(), r);
+        Payslip computed = Payslip.draft(p.id(), p.version(), p.period(), p.driverId(), d.payee().payScheme(),
+                base(org, p.period(), d), p.adjustment(), p.adjustmentReason(), p.recoveryNote(), r);
         return new Live(computed, r, probe.maxRecoveries(), probe.warnings());
     }
 
-    private void store(OrganizationEntity org, PayslipEntity entity, Driver d, Money adjustment, String reason,
+    private void store(OrganizationEntity org, PayslipEntity entity, Subject d, Money adjustment, String reason,
                        String note, PayrollResult r) {
         Payslip before = entity.toDomain(org.currencyUnit(), List.of());
         Payslip updated = Payslip.draft(entity.getId(), entity.getVersion(), before.period(), before.driverId(),
-                d.payScheme(), base(org, before.period(), d.id()), adjustment, reason, note, r);
+                d.payee().payScheme(), base(org, before.period(), d), adjustment, reason, note, r);
         entity.apply(updated, clock.instant());
         payslips.saveAndFlush(entity);
         lines.deleteByPayslipId(entity.getId());
@@ -538,10 +578,16 @@ public class PayrollService {
                 .toDomain(org.currencyUnit());
     }
 
+    private Subject subject(OrganizationEntity org, PayslipEntity e) {
+        return e.getEmployeeId() != null ? Subject.of(employees.domain(org, e.getEmployeeId()))
+                : Subject.of(driver(org, e.getDriverId()));
+    }
+
     private Map<String, Object> snapshot(PayslipEntity e) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("period", e.getPeriod().toString());
         m.put("driverId", e.getDriverId());
+        m.put("employeeId", e.getEmployeeId());
         m.put("status", e.getStatus().name());
         m.put("gross", e.getGross());
         m.put("netPayable", e.getNetPayable());
@@ -561,12 +607,13 @@ public class PayrollService {
                 .collect(Collectors.groupingBy(PayslipLineEntity::getPayslipId, LinkedHashMap::new,
                         Collectors.mapping(l -> l.toDomain(currency), Collectors.toList())));
         Map<Long, DriverBalance> balances = driverLedger.balances(org);
-        Map<Long, Driver> driverById = new LinkedHashMap<>();
+        Map<String, Subject> subjects = new LinkedHashMap<>();
         LocalDate start = operations.current().startDate();
         List<PayslipView> views = new ArrayList<>();
         for (PayslipEntity e : entities) {
             Payslip p = e.toDomain(currency, linesById.getOrDefault(e.getId(), List.of()));
-            Driver d = driverById.computeIfAbsent(p.driverId(), k -> driver(org, k));
+            Subject d = subjects.computeIfAbsent((e.getEmployeeId() != null ? "e" + e.getEmployeeId()
+                    : "d" + e.getDriverId()), k -> subject(org, e));
             Recoveries max = null;
             List<String> warnings = List.of();
             if (p.status() == PayslipStatus.DRAFT) {
@@ -575,13 +622,15 @@ public class PayrollService {
                 max = live.max();
                 warnings = live.warnings();
             }
-            int fixedDays = PayrollCalculator.fixedDays(p.period(), start, d.hireDate());
-            DriverBalance b = balances.get(p.driverId());
+            int fixedDays = PayrollCalculator.fixedDays(p.period(), start, d.payee().hireDate());
+            DriverBalance b = d.driverId() == null ? null : balances.get(d.driverId());
             PayslipView.DebtsView debts = b == null ? new PayslipView.DebtsView(0, 0, 0)
                     : new PayslipView.DebtsView(b.shortageDue().minor(), b.advanceDue().minor(),
                     b.otherDebtDue().minor());
-            views.add(new PayslipView(p.id(), e.getVersion(), p.period().toString(), p.driverId(), d.displayName(),
-                    p.payScheme(), Inputs.basisPoints(d.commissionRate()), Inputs.minor(d.fixedSalary()), fixedDays,
+            String jobTitle = d.payee() instanceof Employee emp ? emp.jobTitle() : null;
+            views.add(new PayslipView(p.id(), e.getVersion(), p.period().toString(), d.driverId(), d.employeeId(),
+                    d.payee().displayName(), jobTitle, p.payScheme(), Inputs.basisPoints(d.payee().commissionRate()),
+                    Inputs.minor(d.payee().fixedSalary()), fixedDays,
                     p.period().lengthOfMonth(),
                     p.collectionsBase().minor(), p.fixedPart().minor(), p.commission().minor(),
                     p.adjustment().minor(), p.adjustmentReason(), p.gross().minor(), p.employeeContributions().minor(),

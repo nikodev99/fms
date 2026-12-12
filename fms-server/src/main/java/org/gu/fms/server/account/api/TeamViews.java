@@ -48,8 +48,9 @@ public final class TeamViews {
     }
 
     /** @param pendingEmail new address waiting for the click on the link sent to it */
+    /** {@code salaried}: an employee record is linked to this member (his salary is read in Payroll). */
     public record ProfileView(long userId, String fullName, String email, String phone, Role role,
-                              boolean twoFactorEnabled, String pendingEmail, Instant lastLoginAt) {
+                              boolean twoFactorEnabled, String pendingEmail, Instant lastLoginAt, boolean salaried) {
     }
 
     /** A signed-in device; {@code current}: the one making the request. */

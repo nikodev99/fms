@@ -1,4 +1,4 @@
-# FMS Server + Web — treasury, payroll, loans, dashboard, team and profile
+# FMS Server + Web — treasury, payroll, loans, dashboard, team, profile, funds and Standard reports
 
 Spring Boot 4.2 · Java 25 · PostgreSQL 17 · Spring Data JPA · JobRunr 9.1 · React 19 + antd 6 · version 0.3.0-SNAPSHOT
 
@@ -15,7 +15,8 @@ Spring Boot 4.2 · Java 25 · PostgreSQL 17 · Spring Data JPA · JobRunr 9.1 ·
 | Treasury (V8) | Accounts and internal transfers, the single cash ledger, direct transactions and reversals, driver collections and credit notes, daily point, closings by period, driver accounts, collection calendar, payment of interventions, cash alerts. See `docs/saas/adr-006-treasury-collections-cash.md` |
 | Payroll, loans, dashboard (V9) | Monthly payslips (draft → validated → paid outside the application), salary advances, loans with their schedule, disbursement, instalments and loans already running at the start date, instalment alerts, the dashboard. See `docs/saas/adr-007-payroll-loans-dashboard.md` |
 | Team, profile, cash count (V10) | Invitations by e-mail (owner, plan's "users" limit), roles and deactivation, everyone's security trail; profile (name, phone, password, e-mail address confirmed by link, signed-in devices with remote sign-out, own activity); notes and coins counted at a cash closing; payroll drafts always live with a confirmed validation; first payroll month prorated; dashboard by month, by role, read in aggregates. See `docs/saas/adr-008-team-profile-cash-count-dashboard.md` |
-| Not yet | Opening entries of debts and driver deposits, reports and PDF documents, provisions versus result, Mobile Money payouts (Standard, needs provider APIs), TOTP, GU Pay |
+| Employees, funds, Standard reports (V11) | Basic: employees other than drivers (owner included) paid a monthly salary, payslips prepared with the drivers'. Standard: funds (GL) — envelopes on the real cash for each provision, the salaries and each loan, filled at the validation of the daily point, used by the outflows, the rest being the owner's; complete follow-up of the loans; true profit per vehicle; drivers compared with regularity and projection; this month against last year; simple cash forecast. See `docs/saas/adr-009-employees-funds-standard-reports.md` |
+| Not yet | Opening entries of debts and driver deposits, PDF documents, advanced forecast (Premium), Mobile Money payouts (Standard, needs provider APIs), TOTP, GU Pay |
 
 ## Run it locally
 
@@ -30,7 +31,7 @@ cd fms && docker compose up -d
 
 # 3. API (dev profile by default)
 mvn -pl fms-server -am spring-boot:run
-#    Flyway V1..V10 · JobRunr creates its tables (schema jobrunr) and its 3 recurring jobs
+#    Flyway V1..V11 · JobRunr creates its tables (schema jobrunr) and its 3 recurring jobs
 #    dev: placeholder prices + demo owner · jobs dashboard http://localhost:8000/dashboard
 
 # 4. Web
@@ -148,7 +149,7 @@ Amounts in minor units of the organisation currency; dates `yyyy-MM-dd`. Writers
 |---|---|---|
 | GET/POST/PUT | `/api/accounts` · `/{id}` `{version, name, type, openingBalance, openingDate, includedInConsolidated, overdraftAllowed, active, notes}` | `TREASURY_CONTROL`; GET gives balances and the consolidated cash; opening balance, date and type fixed once the account has movements |
 | GET | `/api/transactions?from=&to=&accountId=&direction=&categoryId=&vehicleId=` | entries of the period, totals without internal transfers, `reversalRefusal` per row |
-| POST | `/api/transactions` `{date, direction, categoryId, accountId, amount, vehicleId, driverId, label, reference}` | `TREASURY`; direct-entry categories only; balance never negative at the end of a day (overdraft: bank / other) |
+| POST | `/api/transactions` `{date, direction, categoryId, accountId, amount, vehicleId, driverId, label, reference, fundId}` | `TREASURY`; direct-entry categories only; balance never negative at the end of a day (overdraft: bank / other). `fundId` (funds, outflows): null = the category's fund, else the owner's; `0` = the owner's; an id = that fund — chosen by owner and accountant only (`fund.choice.role`) |
 | POST | `/api/transactions/{id}/reverse` `{reason}` | `TREASURY_CONTROL`; opposite entry dated today. A transfer is reversed as a whole, a salary payment puts its payslip back to validated, an advance also leaves the driver account, an instalment payment reverses the whole instalment; refused for a collection (credit note), a closing difference (reopen) and a loan disbursement (cancel the loan) |
 | GET/POST | `/api/transfers?from=&to=` · `{date, fromAccountId, toAccountId, amount, fee, label, reference}` | `TREASURY`; the fee is a separate expense on the source |
 | POST | `/api/transfers/{id}/reverse` `{reason}` | `TREASURY_CONTROL` |
@@ -170,8 +171,10 @@ Writers: `PAYROLL` = owner, accountant (they are also the only readers of the pa
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/payroll?period=` | payslips of the month and their totals, `firstMonth` (month of the start date), `preparable`; drafts are computed at each read (`fixedDays` / `monthDays`: fixed salary prorated the first month) |
-| POST | `/api/payroll/prepare` `{period}` | `PAYROLL`; a draft per active driver (or driver who paid in the month) |
+| GET | `/api/payroll?period=` | payslips of the month (driver or employee: `driverId` / `employeeId`, `payeeName`, `jobTitle`) and their totals, `firstMonth` (month of the start date), `preparable`; drafts are computed at each read (`fixedDays` / `monthDays`: fixed salary prorated the first month) |
+| POST | `/api/payroll/prepare` `{period}` | `PAYROLL`; a draft per active driver (or driver who paid in the month) and per employee employed in the month |
+| GET/POST/PUT | `/api/employees` · `/{id}` `{version, lastName, firstName, jobTitle, phone, userId, hireDate, endDate, status, monthlySalary, cnssSubject, cnssNumber, itsSubject, maritalStatus, dependentChildren, notes}` | `PAYROLL` (read and write); employees other than drivers, fixed monthly salary, same contributions and ITS as the drivers, no recoveries; `userId`: optional member (owner included), one record per member; no DELETE (end date + INACTIVE) |
+| GET | `/api/employees/members` | `PAYROLL`; members a record can be linked to, with `employeeId` already linked |
 | GET/PUT | `/api/payroll/{id}` `{version, adjustment, adjustmentReason, advanceRecovered, shortageRecovered, otherDebtRecovered, recoveryNote}` | `PAYROLL`; draft only; saves only these choices; a recovery can only be lowered (note required); null keeps the proposal |
 | POST | `/api/payroll/{id}/validate` `{expectedGross, expectedNetPayable}` | `PAYROLL_CONTROL`; the figures confirmed on screen: if the live figures differ, 422 `payroll.changedReview` |
 | POST | `/api/payroll/{id}/pay` `{accountId, date, reference}` | `PAYROLL_CONTROL`; payment made outside the application → outflow "Net salaries paid" |
@@ -181,10 +184,28 @@ Writers: `PAYROLL` = owner, accountant (they are also the only readers of the pa
 | GET | `/api/loans` · `/{id}` | totals (outstanding, overdue, due soon) · loan with its schedule |
 | POST | `/api/loans/preview` (LoanRequest) | schedule of the terms being typed, nothing recorded |
 | POST/PUT | `/api/loans` · `/{id}` `{version, lender, reference, purpose, principal, annualRate, termCount, frequency, firstDueDate, insurancePerInstalment, bankInstalment, disbursementDate, disbursementAccountId, notes, vehicleIds}` | `LOANS`; terms fixed once an instalment is paid or settled; the disbursement is posted once |
-| POST | `/api/loans/instalments/{id}/pay` `{accountId, date, reference}` | `TREASURY`; in order; principal, interest and insurance outflows |
+| POST | `/api/loans/instalments/{id}/pay` `{accountId, date, reference, fromOwner}` | `TREASURY`; in order; principal, interest and insurance outflows; with funds and `advanced_loans`, paid by the loan's fund, or by the owner's with `fromOwner: true` |
 | POST | `/api/loans/instalments/{id}/reverse` `{reason}` | `TREASURY_CONTROL`; latest payment first |
 | POST | `/api/loans/{id}/settle-before-start` `{upToSeq}` · `/undo-settlements` `{reason}` · `/cancel` `{reason}` | `TREASURY_CONTROL`; opening entry of a loan already running · cancel: no instalment paid, disbursement reversed |
 | GET | `/api/dashboard?month=` | one month (the current one without `month`); `sections` of the member's role (owner, accountant: all; cashier: TODAY, COLLECTIONS, ACCOUNTS; fleet manager: FLEET, VEHICLES, ALERTS), the others null; read in aggregates (GROUP BY month, category, nature, direction, vehicle); categories: six lines per side then "others", the employer cost ranked among the expenses |
+
+### Funds and Standard reports (ADR SaaS-009)
+
+Readers: owner and accountant (`FUNDS`); transfers and category links: owner (`TREASURY_CONTROL`). Each endpoint
+needs its feature (403 `feature_not_entitled` with `availableIn`), except the read of the funds: without
+`fund_accounting` it answers `enabled: false` and the history.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/funds?month=yyyy-MM` | consolidated cash, `reserved` (Σ funds), `owner` (consolidated − reserved), each fund with its balance and the month's allocated / spent / transferred, `negative`, its categories; outflow categories with their fund |
+| GET | `/api/funds/{id}/entries?from=&to=` | movements: ALLOCATION (+, `basis` = text key), SPENDING (−, `transactionId`), REVERSAL (+), TRANSFER (±, `peerName` / `withOwner`) |
+| POST | `/api/funds/transfers` `{fromFundId, toFundId, amount, label}` | `fund_accounting`; null = the owner's fund; never more than the source holds (`fund.transfer.insufficient`); no money moves between accounts |
+| PUT | `/api/funds/{id}/categories` `{categoryIds}` | `fund_accounting`; outflow categories paid by this fund by default (taken from another fund if needed); not for a loan's fund |
+| GET | `/api/reports/vehicles?from=yyyy-MM&to=yyyy-MM` | `vehicle_profitability`; per vehicle: revenue, operating costs, repairs, salaries (driver employer cost split by collections), financial charges, profit, principal repaid, cash, margin, payback on the purchase price |
+| GET | `/api/reports/drivers?from=&to=` | `driver_comparison`; ≤ 366 days, may end in the future (projection at the current rate); rate, regularity (full ÷ worked days), days per state, rank |
+| GET | `/api/reports/comparison?month=yyyy-MM` | `period_comparison`; the month against the same month last year, year to date against last year's, 24-month series, operating categories |
+| GET | `/api/reports/forecast` | `cash_forecast`; today → end of the month → end of next month: planned collections × recovery rate of the last 90 days, salaries, due instalments, usual expenses (3-month average); verdict ENOUGH / TIGHT (< 10 % of the outflows) / SHORT |
+| GET | `/api/reports/loans/{id}` | `advanced_loans`; paid and remaining principal, interest, insurance, next due, the loan's fund and its cover of the next instalment |
 
 ### Errors (RFC 9457, branch on `code`)
 
@@ -241,6 +262,10 @@ fms-server/src/main/java/com/globalunderscore/fms/server
 ├── payroll             PayrollService (payslips), AdvanceService, PayrollReversals
 ├── loan                LoanService (schedule, disbursement, instalments, opening entries)
 ├── dashboard           DashboardService, DashboardFigures (pure aggregations)
+├── employee            EmployeeService (employees other than drivers, optional member link)
+├── fund                FundService (funds: share-out at the daily point and on mileage, spending through
+│                       LedgerListener, transfers, negative-fund alert), FundChoice (fund chosen for one posting)
+├── report              ReportService (Standard reports, aggregates only)
 ├── subscription        FmsSubscriberResolver, ActiveVehiclesMeter, FmsFeatures (gated feature keys)
 ├── vehicle             categories now editable; threshold gated by repair_threshold
 └── dev                 DevDataInitializer (dev profile only)
@@ -261,6 +286,7 @@ the defaults, shared with the migration). Not JPA, on purpose: gu-subscription's
 | `fms-server` Java | Slice 3: the new and changed classes compiled (JDK 21, `-Xlint:all`, no warning) with the real `fms-domain` and `gu-subscription-core` and stand-ins for the Spring / JPA / Hibernate / Security APIs (no Maven Central access here); the account, billing, mail and jobs packages were not recompiled (only a field type changed in SignupService and DevDataInitializer). New unit tests run (allocation plan rule, role rights, rest days, image detection) with the domain's 109 tests. **Not compiled against Spring Boot 4.2, not started**: entity mappings and derived queries are first checked at startup |
 | Payroll, loans, dashboard | Stand-in compilation of the whole server; 170 unit tests (domain and server); V9 applied on PostgreSQL 16 with 28 refusals checked (`src/test/resources/db/checks/v9-safety-nets.sql`) and the V8 checks re-run; web screens checked in Chrome against a mock as owner and cashier. Not started on Spring Boot |
 | Team, profile, cash count, dashboard (V10) | Stand-in compilation of the whole server; 188 unit tests (domain and server); V10 applied on PostgreSQL 16 with its refusals checked (`src/test/resources/db/checks/v10-safety-nets.sql`) and the aggregate queries run; web checked in Chrome against a mock (owner, cashier, fleet manager; 1440 px light and dark, 390 px). Not started on Spring Boot |
+| Employees, funds, Standard reports (V11) | Stand-in compilation of the whole server; 206 unit tests (domain and server); V11 applied on PostgreSQL 16 with 31 refusals checked (`src/test/resources/db/checks/v11-safety-nets.sql`) and the report queries run; web checked in Chrome against a mock (Basic and Standard; 1440 px and 390 px). Not started on Spring Boot |
 | Migrations | V1–V5 applied on PostgreSQL 16; V5's seed function run twice (second run inserts nothing); system-category trigger, single open ITS band, allocation value check, case-insensitive unique names, file size check exercised |
 | `apps/web` | `tsc` strict, `vite build`, unit tests; settings screens checked in Chrome (1360 px and 390 px) against a mock of this API, as owner on Basic and as fleet manager on Standard |
 

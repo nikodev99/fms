@@ -10,6 +10,7 @@ import org.gu.fms.server.platform.audit.AuditLog;
 import org.gu.fms.server.platform.crud.DisplayFormats;
 import org.gu.fms.server.platform.security.CurrentUser;
 import org.gu.fms.server.settings.OperationsSettingsService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -48,11 +49,14 @@ public class Ledger {
     private final CurrentUser currentUser;
     private final AuditLog audit;
     private final Clock clock;
+    /** Resolved at use: the funds service itself reads the ledger. */
+    private final ObjectProvider<LedgerListener> listeners;
 
     public Ledger(FinancialTransactionRepository transactions, FinancialAccountRepository accounts,
                   TransactionCategoryRepository categories, CashClosingRepository closings,
                   OperationsSettingsService operations, OrganizationService organisations, CurrentUser currentUser,
-                  AuditLog audit, Clock clock) {
+                  AuditLog audit, Clock clock, ObjectProvider<LedgerListener> listeners) {
+        this.listeners = listeners;
         this.transactions = transactions;
         this.accounts = accounts;
         this.categories = categories;
@@ -110,6 +114,7 @@ public class Ledger {
         FinancialTransactionEntity saved = transactions.saveAndFlush(
                 new FinancialTransactionEntity(org.getId(), t.withNature(category.nature()), now));
         audit.created(AUDIT_TYPE, saved.getId(), snapshot(saved));
+        listeners.orderedStream().forEach(l -> l.posted(org, saved));
         return saved;
     }
 
@@ -139,6 +144,7 @@ public class Ledger {
         details.put("date", date.toString());
         details.put("amount", original.getAmount());
         audit.updated(AUDIT_TYPE, original.getId(), snapshot(original), details, reason);
+        listeners.orderedStream().forEach(l -> l.reversed(org, original, reversal));
         return reversal;
     }
 

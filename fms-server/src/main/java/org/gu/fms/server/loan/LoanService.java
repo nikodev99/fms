@@ -11,6 +11,7 @@ import org.gu.fms.domain.loan.*;
 import org.gu.fms.domain.money.CurrencyUnit;
 import org.gu.fms.domain.money.Money;
 import org.gu.fms.server.finance.*;
+import org.gu.fms.server.fund.FundChoice;
 import org.gu.fms.server.loan.api.*;
 import org.gu.fms.server.org.OrganizationEntity;
 import org.gu.fms.server.org.OrganizationService;
@@ -298,9 +299,14 @@ public class LoanService implements ReversalHandler {
         String label = "Échéance " + i.seq() + "/" + loan.termCount() + " — " + loan.label();
         String reference = TextRules.normalizeSpaces(r.reference());
         Long vehicle = singleVehicle(loan);
-        Long principalTx = post(org, SystemCategory.LOAN_PRINCIPAL, i.principal(), r, vehicle, label, reference, i);
-        Long interestTx = post(org, SystemCategory.LOAN_INTEREST, i.interest(), r, vehicle, label, reference, i);
-        Long insuranceTx = post(org, SystemCategory.LOAN_INSURANCE, i.insurance(), r, vehicle, label, reference, i);
+        // funds (advanced loans): paid by the loan's fund, or by the owners when he says so — never by another
+        Long fund = Boolean.TRUE.equals(r.fromOwner()) ? Long.valueOf(FundChoice.OWNER) : null;
+        Long principalTx = FundChoice.with(fund, () -> post(org, SystemCategory.LOAN_PRINCIPAL, i.principal(), r,
+                vehicle, label, reference, i));
+        Long interestTx = FundChoice.with(fund, () -> post(org, SystemCategory.LOAN_INTEREST, i.interest(), r,
+                vehicle, label, reference, i));
+        Long insuranceTx = FundChoice.with(fund, () -> post(org, SystemCategory.LOAN_INSURANCE, i.insurance(), r,
+                vehicle, label, reference, i));
         entity.apply(i.paid(r.date(), r.accountId(), principalTx, interestTx, insuranceTx), clock.instant());
         instalments.saveAndFlush(entity);
         Map<String, Object> details = new LinkedHashMap<>();

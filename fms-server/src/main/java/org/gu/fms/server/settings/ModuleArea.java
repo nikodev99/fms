@@ -40,7 +40,12 @@ public enum ModuleArea implements EditArea {
      * Loans: recording a loan and its schedule, correcting it before the first payment. Paying an instalment is
      * {@link #TREASURY}; cancelling a loan, reversing a payment and the opening entries are {@link #TREASURY_CONTROL}.
      */
-    LOANS(Role.OWNER, Role.ACCOUNTANT);
+    LOANS(Role.OWNER, Role.ACCOUNTANT),
+    /**
+     * Funds (GL, ADR SaaS-009) and the Standard reports: they show what the owner may withdraw, so only these roles
+     * READ them. Moving money between funds and choosing the categories they pay is {@link #TREASURY_CONTROL}.
+     */
+    FUNDS(Role.OWNER, Role.ACCOUNTANT);
 
     private final Set<Role> editors;
 
