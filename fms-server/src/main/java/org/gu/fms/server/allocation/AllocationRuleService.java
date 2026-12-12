@@ -83,6 +83,9 @@ public class AllocationRuleService
                 errors.add(FieldError.of("name", "allocation.name.taken", r.name()));
             }
         }
+        if (r.active() && AllocationPlanRules.COMPUTED_PURPOSES.contains(r.purpose())) {
+            errors.add(FieldError.of("purpose", "allocation.purpose.computed"));
+        }
         if (r.basis() != null && r.basis().isPercentage() && r.rate() != null) {
             List<AllocationRule> all = findAll(org.getId()).stream().map(e -> e.toDomain(org.currencyUnit())).toList();
             BigDecimal total = AllocationRules.totalForBasis(r, all);

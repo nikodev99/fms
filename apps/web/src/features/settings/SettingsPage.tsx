@@ -1,7 +1,15 @@
-import {Alert, Grid, Menu, Select} from "antd";
+import type { ReactNode } from "react";
+import { Alert, Grid, Menu, Select } from "antd";
+import {
+    AppstoreOutlined,
+    AuditOutlined, BankOutlined, BellOutlined, CalculatorOutlined, CalendarOutlined, CarOutlined, CreditCardOutlined,
+    FileTextOutlined, FundOutlined, GlobalOutlined, PercentageOutlined, SafetyCertificateOutlined, SwapOutlined,
+    ToolOutlined, WarningOutlined,
+} from "@ant-design/icons";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { SecurityTab } from "./SecurityTab";
 import { SubscriptionTab } from "./SubscriptionTab";
+import { NotificationSettings } from "../alerts/NotificationSettings";
 import { OperationsSection } from "./sections/OperationsSection";
 import { CompanySection } from "./sections/CompanySection";
 import { RegionalSection } from "./sections/RegionalSection";
@@ -13,22 +21,16 @@ import { ContributionsSection } from "./sections/ContributionsSection";
 import { ItsSection } from "./sections/ItsSection";
 import { RecoveriesSection } from "./sections/RecoveriesSection";
 import { ProvisionsSection } from "./sections/ProvisionsSection";
-import { useSession } from "@/lib/session.ts";
-import { t } from "@/i18n/t.ts";
-import type { ReactNode } from "react";
-import {
-    AppstoreOutlined, BankOutlined, BellOutlined, CalculatorOutlined, CalendarOutlined, CarOutlined,
-    CreditCardOutlined, FileTextOutlined, FundOutlined, GlobalOutlined,
-    PercentageOutlined, SafetyCertificateOutlined, SwapOutlined, ToolOutlined, WarningOutlined
-} from "@ant-design/icons";
-import {NotificationSettings} from "@/features/alerts/NotificationSettings.tsx";
+import { CompanyTaxesSection } from "./sections/CompanyTaxesSection";
+import { useSession } from "@/lib/session";
+import { t } from "@/i18n/t";
 
 /** Sections of Settings, same groups and order as the desktop SettingsScreen, plus the online account. */
 export const SETTINGS_TABS = [
     "operations", "company", "regional",
     "vehicle-categories", "document-types", "maintenance-types", "fleet-defaults",
     "collection-policy", "transaction-categories",
-    "contributions", "its", "recoveries", "provisions",
+    "contributions", "its", "recoveries", "company-taxes", "provisions",
     "security", "notifications", "subscription",
 ] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
@@ -70,6 +72,7 @@ const GROUPS: Group[] = [
             { key: "contributions", labelKey: "settings.contributions", icon: <PercentageOutlined />, render: () => <ContributionsSection /> },
             { key: "its", labelKey: "settings.its", icon: <CalculatorOutlined />, render: () => <ItsSection /> },
             { key: "recoveries", labelKey: "settings.recoveries", icon: <CreditCardOutlined />, render: () => <RecoveriesSection /> },
+            { key: "company-taxes", labelKey: "settings.companyTaxes", icon: <AuditOutlined />, render: () => <CompanyTaxesSection /> },
             { key: "provisions", labelKey: "settings.provisions", icon: <AppstoreOutlined />, render: () => <ProvisionsSection /> },
         ] },
     { labelKey: "settings.group.account", entries: [

@@ -9,114 +9,328 @@ import org.gu.fms.domain.money.Money;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.IsoFields;
+import java.util.*;
 
 /**
- * Répartition des versements d'un jour validé dans les GL (ADR SaaS-009, décision du 10/12/2026 : à la validation du
- * point journalier). Ce qui n'est pas réparti reste au propriétaire.
+ * Répartition des versements dans les enveloppes (ADR SaaS-009, revue par ADR SaaS-010 du 12/12/2026).
+ *
+ * <p>Deux notions séparées :
  * <ul>
- *   <li>Salaires : la commission de chaque chauffeur sur ses versements validés, plus la part du jour des fixes
- *       mensuels (chauffeurs et employés actifs).</li>
- *   <li>Emprunts : la part du jour de l'échéance du mois de chaque emprunt actif.</li>
- *   <li>Provisions : % des versements ; % des versements après la part des salaires ; montant fixe mensuel ; montant
- *       fixe mensuel × véhicules en activité. Le montant par km se répartit quand un kilométrage plus élevé est relevé
- *       ({@link #perKm}).</li>
+ *   <li>le <b>dû</b> d'une enveloppe : ce qu'elle doit recevoir (parts du jour des fixes, commissions, charges,
+ *       taxes, échéances, provisions) ;</li>
+ *   <li>le <b>versé</b> : ce qu'elle reçoit vraiment des versements validés. On ne répartit jamais plus que le reçu ;
+ *       ce qui manque reste dû (« reste à constituer ») et passe en priorité sur les versements suivants.</li>
  * </ul>
- * Un montant mensuel se répartit par jour calendaire : la part du jour J est arrondi(M × J / jours du mois) −
- * arrondi(M × (J − 1) / jours du mois), de sorte qu'un mois entièrement validé donne exactement M. Les parts fixes ne
- * sont comptées qu'une fois par jour, à la première validation du jour ({@code firstOfDay}).
+ *
+ * <p>Ordre, pour un lot de versements validés ({@link #allocate}) :
+ * <ol>
+ *   <li>Chaque versement d'un chauffeur à la commission paie d'abord, sur son seul montant : sa commission
+ *       (Salaires), puis les charges patronales de cette commission (Taxes).</li>
+ *   <li>Le reste de chaque versement va au pot de son véhicule ; un emprunt lié à des véhicules ne prend sa part que
+ *       dans les pots de ses véhicules.</li>
+ *   <li>Le reste de tous les pots est commun : il paie ce qui reste dû, dans l'ordre Salaires → Taxes → emprunts sans
+ *       véhicule → provisions ; le reste est au propriétaire.</li>
+ * </ol>
+ * Les parts fixes (salaires fixes, leurs charges, taxes de l'entreprise, échéances, provisions fixes) ne sont que des
+ * dûs créés une fois par jour calendaire ({@link #fixedDues}), payés par les versements comme ci-dessus.
  */
 public final class FundAllocator {
 
     private static final RoundingMode ROUNDING = RoundingMode.HALF_UP;
 
+    public static final String BASIS_COMMISSION = "fund.basis.commission";
+    public static final String BASIS_EMPLOYER_COMMISSION = "fund.basis.employerCommission";
+    public static final String BASIS_FIXED_SALARY = "fund.basis.fixedSalary";
+    public static final String BASIS_EMPLOYER_FIXED = "fund.basis.employerFixed";
+    public static final String BASIS_COMPANY_TAX = "fund.basis.companyTax";
+    public static final String BASIS_LOAN = "fund.basis.loan";
+    public static final String BASIS_DUES = "fund.basis.dues";
+
     private FundAllocator() {
     }
 
-    /** Versements validés d'un chauffeur dans ce lot ; {@code commissionRate} null sans commission. */
-    public record DriverCollection(long driverId, Money received, Percent commissionRate) {
+    // ------------------------------------------------------------------ versements
+
+    /**
+     * Versé validé d'un chauffeur sur un véhicule (avoirs déduits ; un total négatif compte pour zéro).
+     *
+     * @param commissionRate taux de commission du chauffeur, null s'il n'en a pas
+     * @param employerRate   somme des taux patronaux qui s'appliquent à lui (zéro s'il n'est pas déclaré)
+     */
+    public record Collection(long driverId, Long vehicleId, Money received, Percent commissionRate,
+                             Percent employerRate) {
     }
 
-    /** GL d'un emprunt et son échéance du mois (capital + intérêts + assurance). */
-    public record LoanTarget(long fundId, Money monthInstalment) {
+    /** Enveloppe d'un emprunt ; {@code vehicleIds} vide : emprunt sans véhicule, payé par le pot commun. */
+    public record LoanTarget(long fundId, Set<Long> vehicleIds) {
     }
 
-    /** GL d'une règle de provision activent. */
+    /** Enveloppe d'une règle de provision active. */
     public record ProvisionTarget(long fundId, AllocationRule rule) {
     }
 
+    /** Un dû d'une enveloppe ; {@code driverId} / {@code employeeId} : le salarié concerné (Salaires, Taxes). */
+    public record Due(long fundId, Money amount, String basis, Long driverId, Long employeeId, String label) {
+    }
+
+    /** Argent des versements affecté à une enveloppe ; {@code basis} : clé de texte de ce qu'il paie. */
+    public record Funding(long fundId, Money amount, String basis) {
+    }
+
+    /** Ce que le versement d'un chauffeur sur un véhicule a payé directement (aperçu de la caisse du jour). */
+    public record CollectionSplit(long driverId, Long vehicleId, Money received, Money payroll, Money tax,
+                                  Money vehiclePot) {
+    }
+
     /**
-     * @param firstOfDay       première validation de ce jour : les parts fixes s'ajoutent
-     * @param monthlySalaries  somme des fixes mensuels des chauffeurs et employés actifs
-     * @param vehiclesInService véhicules en activité ce jour (pour le fixe par véhicule)
+     * @param backlog ce qui reste dû par enveloppe avant ce lot (dûs des jours passés et parts fixes du jour)
+     * @param loans   enveloppes des emprunts actifs ; {@code provisions} : dans l'ordre de priorité entre elles
      */
-    public record Input(LocalDate day, boolean firstOfDay, List<DriverCollection> collections, long payrollFundId,
-                        Money monthlySalaries, List<LoanTarget> loans, List<ProvisionTarget> provisions,
-                        int vehiclesInService, CurrencyUnit currency) {
+    public record Input(List<Collection> collections, long payrollFundId, long taxFundId, List<LoanTarget> loans,
+                        List<ProvisionTarget> provisions, Map<Long, Money> backlog, CurrencyUnit currency) {
     }
 
-    /** Montant affecté à un GL ; {@code basis} : clé de texte de la base de calcul. */
-    public record Share(long fundId, Money amount, String basis) {
-    }
+    /**
+     * @param dues         dûs créés par ce lot (commissions, charges des commissions, provisions en %)
+     * @param fundings     argent affecté, par enveloppe et par base
+     * @param toOwner      ce qui reste au propriétaire
+     * @param backlogAfter ce qui reste dû après ce lot, par enveloppe (sans les zéros)
+     */
+    public record Result(Money collections, List<Due> dues, List<Funding> fundings, Money funded, Money toOwner,
+                         Map<Long, Money> backlogAfter, List<CollectionSplit> splits) {
 
-    public record Result(Money collections, List<Share> shares, Money allocated, Money leftToOwner) {
+        /** Somme affectée à une enveloppe dans ce lot. */
+        public Money fundedTo(long fundId) {
+            Money total = Money.zero(collections.currency());
+            for (Funding f : fundings) {
+                if (f.fundId() == fundId) {
+                    total = total.plus(f.amount());
+                }
+            }
+            return total;
+        }
     }
 
     public static Result allocate(Input in) {
-        Money zero = Money.zero(in.currency());
+        CurrencyUnit cur = in.currency();
+        Money zero = Money.zero(cur);
+        Map<Long, Money> backlog = new LinkedHashMap<>();
+        in.backlog().forEach((fund, amount) -> {
+            if (amount != null && amount.isPositive()) {
+                backlog.put(fund, amount);
+            }
+        });
+        List<Due> dues = new ArrayList<>();
+        Map<String, Money> funded = new LinkedHashMap<>();   // "fundId|basis" → amount
+        List<CollectionSplit> splits = new ArrayList<>();
+        Map<Long, Money> pots = new TreeMap<>();             // vehicle → reste
+        Money common = zero;
         Money collected = zero;
-        Money commission = zero;
-        for (DriverCollection c : in.collections()) {
-            collected = collected.plus(c.received());
-            if (c.commissionRate() != null && c.received().isPositive()) {
-                commission = commission.plus(c.received().percent(c.commissionRate().value(), ROUNDING));
+        Money payrollShare = zero;
+
+        // 1. chaque versement paie la commission de son chauffeur, puis ses charges patronales
+        for (Collection c : in.collections()) {
+            Money received = c.received().isNegative() ? zero : c.received();
+            collected = collected.plus(received);
+            Money rest = received;
+            Money toPayroll = zero;
+            Money toTax = zero;
+            if (c.commissionRate() != null && received.isPositive()) {
+                Money commission = received.percent(c.commissionRate().value(), ROUNDING);
+                if (commission.isPositive()) {
+                    dues.add(new Due(in.payrollFundId(), commission, BASIS_COMMISSION, c.driverId(), null, null));
+                    toPayroll = min(commission, rest);
+                    rest = rest.minus(toPayroll);
+                    add(funded, in.payrollFundId(), toPayroll, BASIS_COMMISSION);
+                    backlog.merge(in.payrollFundId(), commission.minus(toPayroll), Money::plus);
+                    payrollShare = payrollShare.plus(commission);
+                }
+                Money employer = c.employerRate() == null ? zero : commission.percent(c.employerRate().value(), ROUNDING);
+                if (employer.isPositive()) {
+                    dues.add(new Due(in.taxFundId(), employer, BASIS_EMPLOYER_COMMISSION, c.driverId(), null, null));
+                    toTax = min(employer, rest);
+                    rest = rest.minus(toTax);
+                    add(funded, in.taxFundId(), toTax, BASIS_EMPLOYER_COMMISSION);
+                    backlog.merge(in.taxFundId(), employer.minus(toTax), Money::plus);
+                    payrollShare = payrollShare.plus(employer);
+                }
+            }
+            splits.add(new CollectionSplit(c.driverId(), c.vehicleId(), received, toPayroll, toTax, rest));
+            if (c.vehicleId() == null) {
+                common = common.plus(rest);
+            } else {
+                pots.merge(c.vehicleId(), rest, Money::plus);
             }
         }
-        List<Share> shares = new ArrayList<>();
-        Money payroll = commission;
-        if (in.firstOfDay() && in.monthlySalaries() != null) {
-            payroll = payroll.plus(dailyShare(in.monthlySalaries(), in.day()));
-        }
-        add(shares, in.payrollFundId(), payroll, "fund.basis.payroll");
-        if (in.firstOfDay()) {
-            for (LoanTarget l : in.loans()) {
-                add(shares, l.fundId(), dailyShare(l.monthInstalment(), in.day()), "fund.basis.loan");
-            }
-        }
-        Money positive = collected.isNegative() ? zero : collected;
-        Money net = positive.minus(payroll);
+
+        // provisions en pourcentage : dûs de ce lot (sur le versé, ou sur le versé après salaires et charges)
+        Money net = collected.minus(payrollShare);
         if (net.isNegative()) {
             net = zero;
         }
         for (ProvisionTarget p : in.provisions()) {
             AllocationRule r = p.rule();
-            if (!r.active() || r.basis() == null) {
+            if (!r.active() || r.basis() == null || !r.basis().isPercentage() || r.rate() == null) {
+                continue;
+            }
+            Money base = r.basis() == AllocationBasis.COLLECTIONS_PERCENT ? collected : net;
+            Money due = base.percent(r.rate().value(), ROUNDING);
+            if (due.isPositive()) {
+                dues.add(new Due(p.fundId(), due, "fund.basis." + r.basis().name(), null, null, null));
+                backlog.merge(p.fundId(), due, Money::plus);
+            }
+        }
+
+        // 2. emprunts liés à des véhicules : seulement dans les pots de leurs véhicules
+        for (LoanTarget l : in.loans()) {
+            if (l.vehicleIds().isEmpty()) {
+                continue;
+            }
+            for (Long vehicle : new TreeMap<>(pots).keySet()) {
+                if (!l.vehicleIds().contains(vehicle)) {
+                    continue;
+                }
+                Money owed = backlog.getOrDefault(l.fundId(), zero);
+                Money take = min(owed, pots.get(vehicle));
+                if (take.isPositive()) {
+                    pots.merge(vehicle, take.negate(), Money::plus);
+                    backlog.merge(l.fundId(), take.negate(), Money::plus);
+                    add(funded, l.fundId(), take, BASIS_LOAN);
+                }
+            }
+        }
+        for (Money rest : pots.values()) {
+            common = common.plus(rest);
+        }
+
+        // 3. pot commun : Salaires → Taxes → emprunts sans véhicule → provisions ; le reste au propriétaire
+        common = fill(funded, backlog, in.payrollFundId(), BASIS_DUES, common, zero);
+        common = fill(funded, backlog, in.taxFundId(), BASIS_DUES, common, zero);
+        for (LoanTarget l : in.loans()) {
+            if (l.vehicleIds().isEmpty()) {
+                common = fill(funded, backlog, l.fundId(), BASIS_LOAN, common, zero);
+            }
+        }
+        for (ProvisionTarget p : in.provisions()) {
+            String basis = p.rule().basis() == null ? BASIS_DUES : "fund.basis." + p.rule().basis().name();
+            common = fill(funded, backlog, p.fundId(), basis, common, zero);
+        }
+
+        List<Funding> fundings = new ArrayList<>();
+        Money total = zero;
+        for (Map.Entry<String, Money> e : funded.entrySet()) {
+            if (e.getValue().isPositive()) {
+                String[] key = e.getKey().split("\\|", 2);
+                fundings.add(new Funding(Long.parseLong(key[0]), e.getValue(), key[1]));
+                total = total.plus(e.getValue());
+            }
+        }
+        Map<Long, Money> after = new LinkedHashMap<>();
+        backlog.forEach((fund, amount) -> {
+            if (amount.isPositive()) {
+                after.put(fund, amount);
+            }
+        });
+        return new Result(collected, List.copyOf(dues), List.copyOf(fundings), total, collected.minus(total),
+                after, List.copyOf(splits));
+    }
+
+    private static Money fill(Map<String, Money> funded, Map<Long, Money> backlog, long fundId, String basis,
+                              Money available, Money zero) {
+        Money owed = backlog.getOrDefault(fundId, zero);
+        Money take = min(owed, available);
+        if (!take.isPositive()) {
+            return available;
+        }
+        backlog.merge(fundId, take.negate(), Money::plus);
+        add(funded, fundId, take, basis);
+        return available.minus(take);
+    }
+
+    // ------------------------------------------------------------------ parts fixes d'un jour
+
+    /**
+     * Salarié payé un fixe (chauffeur au fixe ou fixe + commission, employé), le mois du jour.
+     *
+     * @param monthlySalary   son fixe mensuel
+     * @param monthlyEmployer les charges patronales de ce fixe ({@code PayrollCalculator.employerCharges})
+     */
+    public record FixedPayee(Long driverId, Long employeeId, String name, Money monthlySalary, Money monthlyEmployer) {
+    }
+
+    /** Enveloppe d'un emprunt et le total de ses échéances du mois (capital + intérêts + assurance). */
+    public record LoanDue(long fundId, Money monthInstalment) {
+    }
+
+    public record FixedInput(LocalDate day, long payrollFundId, long taxFundId, List<FixedPayee> payees,
+                             List<CompanyTax> taxes, List<LoanDue> loans, List<ProvisionTarget> provisions,
+                             int vehiclesInService, CurrencyUnit currency) {
+    }
+
+    /**
+     * Dûs d'un jour calendaire, qu'il y ait eu des versements ou non : part du jour des fixes et de leurs charges, des
+     * taxes de l'entreprise, des échéances du mois et des provisions fixes. Une période entière donne exactement ses
+     * montants (arrondi cumulatif).
+     */
+    public static List<Due> fixedDues(FixedInput in) {
+        List<Due> dues = new ArrayList<>();
+        for (FixedPayee p : in.payees()) {
+            addDue(dues, in.payrollFundId(), dailyShare(p.monthlySalary(), in.day()), BASIS_FIXED_SALARY,
+                    p.driverId(), p.employeeId(), p.name());
+            if (p.monthlyEmployer() != null) {
+                addDue(dues, in.taxFundId(), dailyShare(p.monthlyEmployer(), in.day()), BASIS_EMPLOYER_FIXED,
+                        p.driverId(), p.employeeId(), p.name());
+            }
+        }
+        for (CompanyTax t : in.taxes()) {
+            if (t.active() && t.amount() != null && t.periodicity() != null) {
+                addDue(dues, in.taxFundId(), periodShare(t.amount(), t.periodicity(), in.day()), BASIS_COMPANY_TAX,
+                        null, null, t.name());
+            }
+        }
+        for (LoanDue l : in.loans()) {
+            addDue(dues, l.fundId(), dailyShare(l.monthInstalment(), in.day()), BASIS_LOAN, null, null, null);
+        }
+        for (ProvisionTarget p : in.provisions()) {
+            AllocationRule r = p.rule();
+            if (!r.active() || r.basis() == null || r.amount() == null) {
                 continue;
             }
             Money amount = switch (r.basis()) {
-                case COLLECTIONS_PERCENT -> r.rate() == null ? zero : positive.percent(r.rate().value(), ROUNDING);
-                case NET_COLLECTIONS_PERCENT -> r.rate() == null ? zero : net.percent(r.rate().value(), ROUNDING);
-                case FIXED_MONTHLY -> in.firstOfDay() && r.amount() != null ? dailyShare(r.amount(), in.day()) : zero;
-                case FIXED_MONTHLY_PER_VEHICLE -> in.firstOfDay() && r.amount() != null
-                        ? dailyShare(r.amount().times(Math.max(0, in.vehiclesInService())), in.day()) : zero;
-                case PER_KM -> zero;
+                case FIXED_MONTHLY -> dailyShare(r.amount(), in.day());
+                case FIXED_MONTHLY_PER_VEHICLE -> dailyShare(r.amount().times(Math.max(0, in.vehiclesInService())),
+                        in.day());
+                default -> Money.zero(in.currency());
             };
-            add(shares, p.fundId(), amount, "fund.basis." + r.basis().name());
+            addDue(dues, p.fundId(), amount, "fund.basis." + r.basis().name(), null, null, null);
         }
-        Money allocated = zero;
-        for (Share s : shares) {
-            allocated = allocated.plus(s.amount());
-        }
-        return new Result(collected, List.copyOf(shares), allocated, collected.minus(allocated));
+        return List.copyOf(dues);
     }
 
     /** Part du jour d'un montant mensuel (arrondi cumulatif : un mois complet donne exactement le montant). */
     public static Money dailyShare(Money monthly, LocalDate day) {
-        int days = day.lengthOfMonth();
-        int index = day.getDayOfMonth();
-        return Money.of(cumulative(monthly.minor(), index, days) - cumulative(monthly.minor(), index - 1, days),
-                monthly.currency());
+        return Money.of(cumulative(monthly.minor(), day.getDayOfMonth(), day.lengthOfMonth())
+                - cumulative(monthly.minor(), day.getDayOfMonth() - 1, day.lengthOfMonth()), monthly.currency());
+    }
+
+    /** Part du jour d'un montant dû par mois, trimestre ou année civils (arrondi cumulatif sur la période). */
+    public static Money periodShare(Money amount, TaxPeriodicity periodicity, LocalDate day) {
+        LocalDate start = switch (periodicity) {
+            case MONTHLY -> day.withDayOfMonth(1);
+            case QUARTERLY -> day.with(IsoFields.DAY_OF_QUARTER, 1);
+            case YEARLY -> day.withDayOfYear(1);
+        };
+        LocalDate end = switch (periodicity) {
+            case MONTHLY -> start.plusMonths(1);
+            case QUARTERLY -> start.plusMonths(3);
+            case YEARLY -> start.plusYears(1);
+        };
+        int days = (int) ChronoUnit.DAYS.between(start, end);
+        int index = (int) ChronoUnit.DAYS.between(start, day) + 1;
+        return Money.of(cumulative(amount.minor(), index, days) - cumulative(amount.minor(), index - 1, days),
+                amount.currency());
     }
 
     /** Provision au kilomètre pour {@code km} kilomètres parcourus (0 si la règle n'est pas au km). */
@@ -127,14 +341,72 @@ public final class FundAllocator {
         return rule.amount().times(km);
     }
 
-    private static long cumulative(long monthly, int index, int days) {
-        return BigDecimal.valueOf(monthly).multiply(BigDecimal.valueOf(index))
+    // ------------------------------------------------------------------ régularisation d'un bulletin
+
+    /**
+     * Ce qu'une enveloppe aurait dû recevoir pour un bulletin, face au réel.
+     *
+     * @param gap réel − estimé : positif, l'enveloppe doit encore recevoir ; négatif, elle a reçu trop
+     */
+    public record Regularisation(long fundId, Money estimated, Money actual, Money gap) {
+    }
+
+    /**
+     * Régularisation d'un bulletin validé (ADR SaaS-010) :
+     * <ul>
+     *   <li>Salaires doit couvrir le net payé et les avances récupérées (déjà payées par Salaires) ; les retenues
+     *       (CNSS salariale, ITS) passent aux Taxes ; les manquants et autres dettes récupérées sont de l'argent du
+     *       propriétaire, pas des Salaires. Estimé : les dûs Salaires du salarié sur le mois.</li>
+     *   <li>Taxes doit couvrir les charges patronales du bulletin. Estimé : les dûs « charges » du salarié sur le mois.
+     *       Les retenues s'y ajoutent à part (ni estimées ni écart).</li>
+     * </ul>
+     *
+     * @param gross              brut du bulletin
+     * @param withheld           retenues salariales + ITS
+     * @param shortageAndDebts   manquants et autres dettes récupérées
+     * @param employerCharges    charges patronales du bulletin
+     */
+    public static List<Regularisation> regularise(long payrollFundId, long taxFundId, Money estimatedPayroll,
+                                                  Money estimatedEmployer, Money gross, Money withheld,
+                                                  Money shortageAndDebts, Money employerCharges) {
+        Money payrollActual = gross.minus(shortageAndDebts);
+        // les dûs Salaires estimaient le brut entier ; les retenues partent aux Taxes, hors écart
+        return List.of(
+                new Regularisation(payrollFundId, estimatedPayroll, payrollActual, payrollActual.minus(estimatedPayroll)),
+                new Regularisation(taxFundId, estimatedEmployer, employerCharges,
+                        employerCharges.minus(estimatedEmployer)));
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private static long cumulative(long amount, int index, int days) {
+        return BigDecimal.valueOf(amount).multiply(BigDecimal.valueOf(index))
                 .divide(BigDecimal.valueOf(days), 0, ROUNDING).longValueExact();
     }
 
-    private static void add(List<Share> shares, long fundId, Money amount, String basis) {
-        if (amount != null && !amount.isZero()) {
-            shares.add(new Share(fundId, amount, basis));
+    private static Money min(Money a, Money b) {
+        return a.compareTo(b) <= 0 ? a : b;
+    }
+
+    private static void add(Map<String, Money> funded, long fundId, Money amount, String basis) {
+        if (amount != null && amount.isPositive()) {
+            funded.merge(fundId + "|" + basis, amount, Money::plus);
         }
+    }
+
+    private static void addDue(List<Due> dues, long fundId, Money amount, String basis, Long driverId, Long employeeId,
+                               String label) {
+        if (amount != null && amount.isPositive()) {
+            dues.add(new Due(fundId, amount, basis, driverId, employeeId, label));
+        }
+    }
+
+    /** Somme par enveloppe d'une liste de dûs. */
+    public static Map<Long, Money> byFund(List<Due> dues, CurrencyUnit currency) {
+        Map<Long, Money> sums = new HashMap<>();
+        for (Due d : dues) {
+            sums.merge(d.fundId(), d.amount(), Money::plus);
+        }
+        return sums;
     }
 }

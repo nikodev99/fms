@@ -1,10 +1,10 @@
 import { useState } from "react";
 import dayjs from "dayjs";
-import { Alert, App, Button, DatePicker, Drawer, Empty, Form, Input, Modal, Select, Space, Table, Tag, Typography,
+import { Alert, App, Button, DatePicker, Drawer, Empty, Form, Input, Modal, Select, Space, Table, Tabs, Tag, Typography,
     type TableColumnsType } from "antd";
 import { SwapOutlined, WarningOutlined } from "@ant-design/icons";
-import { useFundCategories, useFundEntries, useFunds, useFundTransfer } from "./api.ts";
-import type { Fund, FundEntry, FundsOverview } from "./types";
+import { useFundCategories, useFundEntries, useFundGaps, useFunds, useFundTransfer } from "./api";
+import type { Fund, FundEntry, FundsOverview, GapLine, PlanLine } from "./types";
 import { Kpi, Kpis } from "@/components/finance/Kpi";
 import { Amount } from "@/components/finance/Amount";
 import { MoneyInput } from "@/components/inputs";
@@ -24,27 +24,28 @@ interface Row {
     fund: Fund | null;
     name: string;
     balance: number;
+    owed: number;
     allocated: number;
     spent: number;
-    transferred: number;
+    backlog: number;
     negative: boolean;
 }
 
 function rowsOf(data: FundsOverview): Row[] {
     const rows: Row[] = data.funds.filter((f) => f.active || f.balance !== 0).map((f) => ({
-        key: String(f.id), fund: f, name: f.name, balance: f.balance, allocated: f.allocated, spent: f.spent,
-        transferred: f.transferred, negative: f.negative,
+        key: String(f.id), fund: f, name: f.name, balance: f.balance, owed: f.owed, allocated: f.allocated, spent: f.spent,
+        backlog: f.backlog, negative: f.negative,
     }));
-    const transferred = data.funds.reduce((s, f) => s + f.transferred, 0);
-    rows.push({ key: "owner", fund: null, name: t("fund.owner"), balance: data.owner, allocated: 0, spent: 0,
-        transferred: -transferred, negative: data.owner < 0 });
+    rows.push({ key: "owner", fund: null, name: t("fund.owner"), balance: data.owner, owed: 0, allocated: 0, spent: 0,
+        backlog: 0, negative: data.owner < 0 });
     return rows;
 }
 
 /**
- * Finance › Funds (GL, ADR SaaS-009). The money stays in the real accounts; each fund is an envelope on the
- * consolidated cash: filled at the validation of the daily points (the provision rules, the salaries, the loans),
- * used by the outflows of its categories, and what no fund holds is the owner's. Standard (fund_accounting).
+ * Finance › Envelopes (GL, ADR SaaS-009 / SaaS-010). The money stays in the real accounts; each envelope is a label on
+ * the consolidated cash: owed every day (salaries, taxes, instalments, provisions), filled only by validated
+ * collections (never more than received, the rest carried), used by the outflows of its categories; what no envelope
+ * holds is the owner's. Standard (fund_accounting); Basic sees the month's plan.
  */
 export function FundsPage() {
     const { me } = useSession();
@@ -71,18 +72,20 @@ export function FundsPage() {
                     </Typography.Text>
                 </Space>
             ) },
+        { title: t("fund.owed"), key: "owed", align: "right", onCell: nowrap, responsive: ["lg"],
+            render: (_, r) => (r.fund ? money(r.owed) : "—") },
         { title: t("fund.allocated"), key: "allocated", align: "right", onCell: nowrap, responsive: ["md"],
             render: (_, r) => (r.fund ? <Amount value={r.allocated} currency={currency} signed /> : "—") },
         { title: t("fund.spent"), key: "spent", align: "right", onCell: nowrap, responsive: ["md"],
             render: (_, r) => (r.fund ? <Amount value={-r.spent} currency={currency} signed /> : "—") },
-        { title: t("fund.transferred"), key: "transferred", align: "right", onCell: nowrap, responsive: ["lg"],
-            render: (_, r) => <Amount value={r.transferred} currency={currency} signed /> },
         { title: t("fund.balance"), key: "balance", align: "right", onCell: nowrap, render: (_, r) => (
                 <Space size={4}>
                     {r.negative && <WarningOutlined style={{ color: "var(--ant-color-error)" }} />}
                     <Typography.Text strong type={r.negative ? "danger" : undefined}>{money(r.balance)}</Typography.Text>
                 </Space>
             ) },
+        { title: t("fund.backlog"), key: "backlog", align: "right", onCell: nowrap, responsive: ["md"],
+            render: (_, r) => (r.backlog > 0 ? <Typography.Text type="warning">{money(r.backlog)}</Typography.Text> : "—") },
         { title: "", key: "actions", align: "right", responsive: ["sm"], render: (_, r) => (
                 <Space size={0} onClick={(e) => e.stopPropagation()}>
                     {writable && (
@@ -98,27 +101,41 @@ export function FundsPage() {
             ) },
     ];
 
-    return (
-        <div className="fms-panel">
-            {!feature.loading && !feature.entitled && (
+    const kpis = data && (
+        <Kpis>
+            <Kpi label={t("fund.kpi.consolidated")} value={money(data.consolidated)} caption={t("fund.kpi.consolidated.caption")} />
+            <Kpi label={t("fund.kpi.reserved")} value={money(data.reserved)} caption={t("fund.kpi.reserved.caption", data.funds.length)} />
+            <Kpi label={t("fund.kpi.owner")} value={money(data.owner)} tone={data.owner < 0 ? "negative" : "positive"}
+                 caption={t("fund.kpi.owner.caption")} />
+            <Kpi label={t("fund.kpi.backlog")} value={money(data.backlog)} tone={data.backlog > 0 ? "warning" : undefined}
+                 caption={t("fund.kpi.backlog.caption")} />
+        </Kpis>
+    );
+    const monthPicker = (
+        <DatePicker picker="month" allowClear={false} value={dayjs(`${month}-01`)} format="MMMM YYYY"
+                    onChange={(d) => d && setMonth(d.format("YYYY-MM"))} disabledDate={(d) => d.isAfter(dayjs(), "month")} />
+    );
+
+    if (!feature.loading && !feature.entitled) {
+        // Basic: no envelope is written; what should be set aside this month, from the same rules
+        return (
+            <div className="fms-panel">
                 <Alert type="info" showIcon style={{ marginBottom: 16 }}
                        title={<Space>{t("fund.locked.title")}<PlanLock feature="fund_accounting" /></Space>}
                        description={t("fund.locked.text")} />
-            )}
-            {data && (
-                <Kpis>
-                    <Kpi label={t("fund.kpi.consolidated")} value={money(data.consolidated)} caption={t("fund.kpi.consolidated.caption")} />
-                    <Kpi label={t("fund.kpi.reserved")} value={money(data.reserved)} caption={t("fund.kpi.reserved.caption", data.funds.length)} />
-                    <Kpi label={t("fund.kpi.owner")} value={money(data.owner)} tone={data.owner < 0 ? "negative" : "positive"}
-                         caption={t("fund.kpi.owner.caption")} />
-                    <Kpi label={t("fund.kpi.negative")} value={data.funds.filter((f) => f.negative).length}
-                         tone={data.funds.some((f) => f.negative) ? "warning" : undefined} caption={t("fund.kpi.negative.caption")} />
-                </Kpis>
-            )}
+                <div className="fms-toolbar"><Space wrap>{monthPicker}</Space></div>
+                {funds.error ? <Alert type="error" showIcon title={errorMessage(funds.error)} />
+                    : data && <PlanTable plan={data.plan} consolidated={data.consolidated} currency={currency} />}
+            </div>
+        );
+    }
+
+    const envelopes = (
+        <>
+            {kpis}
             <div className="fms-toolbar">
                 <Space wrap>
-                    <DatePicker picker="month" allowClear={false} value={dayjs(`${month}-01`)} format="MMMM YYYY"
-                                onChange={(d) => d && setMonth(d.format("YYYY-MM"))} disabledDate={(d) => d.isAfter(dayjs(), "month")} />
+                    {monthPicker}
                     <Typography.Text type="secondary">{t("fund.month.caption")}</Typography.Text>
                 </Space>
                 {writable && (
@@ -135,6 +152,21 @@ export function FundsPage() {
                             locale={{ emptyText: <Empty description={t("fund.empty")} /> }} />
             )}
             <Typography.Paragraph type="secondary" style={{ marginTop: 12 }}>{t("fund.explain")}</Typography.Paragraph>
+        </>
+    );
+
+    return (
+        <div className="fms-panel">
+            <Tabs destroyOnHidden items={[
+                { key: "envelopes", label: t("fund.tab.envelopes"), children: envelopes },
+                { key: "plan", label: t("fund.tab.plan"), children: (
+                        <>
+                            <div className="fms-toolbar"><Space wrap>{monthPicker}</Space></div>
+                            {data && <PlanTable plan={data.plan} consolidated={data.consolidated} currency={currency} />}
+                        </>
+                    ) },
+                { key: "gaps", label: t("fund.tab.gaps"), children: <GapsTab month={month} currency={currency} /> },
+            ]} />
             <EntriesDrawer row={entriesOf} currency={currency} onClose={() => setEntriesOf(null)} />
             {data && <TransferModal open={transfer !== null} preset={transfer} data={data} onClose={() => setTransfer(null)} />}
             {data && <CategoriesModal fund={categoriesOf} data={data} onClose={() => setCategoriesOf(null)} />}
@@ -269,12 +301,79 @@ function CategoriesModal({ fund, data, onClose }: { fund: Fund | null; data: Fun
                onOk={() => void submit()} okText={t("common.save")} confirmLoading={save.isPending} destroyOnHidden>
             <Typography.Paragraph type="secondary">{t("fund.categories.text")}</Typography.Paragraph>
             {error && <Alert type="error" showIcon style={{ marginBottom: 12 }} title={error} />}
-            <Select mode="multiple" style={{ width: "100%" }} value={ids} onChange={setIds} optionFilterProp="label"
+            <Select mode="multiple" style={{ width: "100%" }} value={ids} onChange={setIds} showSearch={{optionFilterProp: "label"}}
                     options={data.categories.map((c) => ({
                         value: c.id,
                         label: taken.has(c.id) ? `${c.name} (${taken.get(c.id)})` : c.name,
                     }))} />
             <Typography.Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0 }}>{t("fund.categories.move")}</Typography.Paragraph>
         </Modal>
+    );
+}
+
+/** What each envelope should receive over the month (Basic's only view; Standard's "planned" tab). */
+function PlanTable({ plan, consolidated, currency }: { plan: PlanLine[]; consolidated: number; currency: string }) {
+    const money = (v: number) => formatMoney(v, currency);
+    const total = plan.reduce((sum, l) => sum + l.amount, 0);
+    return (
+        <>
+            <Kpis>
+                <Kpi label={t("fund.plan.total")} value={money(total)} caption={t("fund.plan.total.caption")} />
+                <Kpi label={t("fund.kpi.consolidated")} value={money(consolidated)} caption={t("fund.kpi.consolidated.caption")} />
+                <Kpi label={t("fund.plan.left")} value={money(consolidated - total)} tone={consolidated - total < 0 ? "negative" : "positive"}
+                     caption={t("fund.plan.left.caption")} />
+            </Kpis>
+            <Table<PlanLine> rowKey={(l) => `${l.kind}-${l.name}`} size="middle" pagination={false} dataSource={plan}
+                             columns={[
+                                 { title: t("fund.name"), key: "name", render: (_, l) => (
+                                         <Space size={0} orientation="vertical">
+                                             <Typography.Text strong>{l.name}</Typography.Text>
+                                             <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t(l.basis)}</Typography.Text>
+                                         </Space>
+                                     ) },
+                                 { title: t("fund.plan.amount"), key: "amount", align: "right", onCell: nowrap, render: (_, l) => money(l.amount) },
+                             ]}
+                             summary={() => (
+                                 <Table.Summary.Row className="fms-row-total">
+                                     <Table.Summary.Cell index={0}>{t("fund.plan.total")}</Table.Summary.Cell>
+                                     <Table.Summary.Cell index={1} align="right">{money(total)}</Table.Summary.Cell>
+                                 </Table.Summary.Row>
+                             )} />
+            <Typography.Paragraph type="secondary" style={{ marginTop: 12 }}>{t("fund.plan.explain")}</Typography.Paragraph>
+        </>
+    );
+}
+
+/** Gaps register: what an envelope was owed for a payslip against the payslip (information only). */
+function GapsTab({ month, currency }: { month: string; currency: string }) {
+    const from = dayjs(`${month}-01`).subtract(11, "month").format("YYYY-MM");
+    const gaps = useFundGaps(from, month);
+    const money = (v: number) => formatMoney(v, currency);
+    return (
+        <>
+            <Typography.Paragraph type="secondary">{t("fund.gaps.intro")}</Typography.Paragraph>
+            {gaps.error ? <Alert type="error" showIcon title={errorMessage(gaps.error)} /> : (
+                <Table<GapLine> rowKey="id" size="middle" loading={gaps.isPending} dataSource={gaps.data ?? []}
+                                pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 760 }}
+                                locale={{ emptyText: <Empty description={t("fund.gaps.empty")} /> }}
+                                rowClassName={(g) => (g.cancelled ? "fms-row-muted" : "")}
+                                columns={[
+                                    { title: t("fund.gaps.period"), dataIndex: "period", width: 100, render: (p: string) => dayjs(`${p}-01`).format("MMM YYYY") },
+                                    { title: t("payroll.payee"), dataIndex: "payeeName" },
+                                    { title: t("fund.name"), dataIndex: "fundName" },
+                                    { title: t("fund.gaps.estimated"), key: "estimated", align: "right", onCell: nowrap, render: (_, g) => money(g.estimated) },
+                                    { title: t("fund.gaps.actual"), key: "actual", align: "right", onCell: nowrap, render: (_, g) => money(g.actual) },
+                                    { title: t("fund.gaps.gap"), key: "gap", align: "right", onCell: nowrap, render: (_, g) => (
+                                            <Space size={4}>
+                                                {g.gap === 0 ? money(0) : `${g.gap > 0 ? "+" : "−"}${money(Math.abs(g.gap))}`}
+                                                {g.gap !== 0 && !g.cancelled && <Tag>{t(g.gap > 0 ? "fund.gaps.owedAgain" : "fund.gaps.released")}</Tag>}
+                                                {g.cancelled && <Tag>{t("fund.gaps.cancelled")}</Tag>}
+                                            </Space>
+                                        ) },
+                                    { title: t("fund.gaps.withheld"), key: "withheld", align: "right", onCell: nowrap, responsive: ["lg"],
+                                        render: (_, g) => (g.withheld !== 0 ? money(g.withheld) : "—") },
+                                ]} />
+            )}
+        </>
     );
 }

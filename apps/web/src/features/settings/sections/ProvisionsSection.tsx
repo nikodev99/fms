@@ -1,4 +1,4 @@
-import { Checkbox, Input, Select, Space, Tag } from "antd";
+import { Alert, Checkbox, Input, Select, Space, Tag, Typography } from "antd";
 import { LockOutlined } from "@ant-design/icons";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -8,11 +8,14 @@ import {
     ADVANCED_BASES, ALLOCATION_BASES, ALLOCATION_PURPOSES, isPercentBasis,
     type AllocationBasis, type AllocationPurpose, type AllocationRuleItem,
 } from "../api";
-import { Field } from "@/components/Field.tsx";
-import { MoneyInput, PercentInput } from "@/components/inputs.tsx";
-import { formatMoney } from "@/lib/format.ts";
-import { useSession } from "@/lib/session.ts";
-import { t } from "@/i18n/t.ts";
+import { Field } from "@/components/Field";
+import { MoneyInput, PercentInput } from "@/components/inputs";
+import { formatMoney } from "@/lib/format";
+import { useSession } from "@/lib/session";
+import { useQueryClient } from "@tanstack/react-query";
+import { setRuleCategories } from "../../funds/api";
+import { useEnvelopes } from "../../funds/CoverSelect";
+import { t } from "@/i18n/t";
 
 const required = t("validation.required");
 const schema = z.object({
@@ -23,7 +26,15 @@ const schema = z.object({
     amount: z.number().nullable(),
     active: z.boolean(),
     method: z.string().refine((v) => v.trim().length > 0, required),
+    /** Outflow categories this provision pays (its envelope, Standard). */
+    categoryIds: z.array(z.number()),
 });
+
+/**
+ * Purposes the application computes itself (ADR SaaS-010): driver pay and charges (Salaries, Taxes), taxes (company
+ * taxes), loans (the schedules). A rule for them would count them twice: they cannot be chosen.
+ */
+const COMPUTED: AllocationPurpose[] = ["DRIVER_PAY", "PAYROLL_CHARGES", "TAXES", "LOAN_REPAYMENT"];
 type Values = z.input<typeof schema>;
 
 /**
@@ -36,6 +47,11 @@ export function ProvisionsSection() {
     const currency = me?.organisation.currency ?? "XAF";
     const digits = me?.organisation.currencyDigits ?? 0;
     const advanced = useFeature("advanced_provisions");
+    const client = useQueryClient();
+    const { reader, feature: envelopes, funds } = useEnvelopes();
+    const coverable = reader && envelopes.entitled;
+    const coveredBy = (ruleId: number) => funds.data?.funds.find((f) => f.allocationRuleId === ruleId)?.categoryIds ?? [];
+    const categoryName = (id: number) => funds.data?.categories.find((c) => c.id === id)?.name ?? `#${id}`;
 
     const valueLabel = (r: AllocationRuleItem) => {
         if (isPercentBasis(r.basis)) {
@@ -69,15 +85,30 @@ export function ProvisionsSection() {
                         </Space>
                     ) },
                 { title: t("allocation.value"), key: "value", width: 170, align: "right", render: (_, r) => valueLabel(r) },
-                { title: t("common.status"), dataIndex: "active", width: 110, render: (a: boolean) => <ActiveTag active={a} /> },
+                ...(coverable ? [{ title: t("allocation.categories"), key: "categories",
+                    render: (_: unknown, r: AllocationRuleItem) => {
+                        const ids = coveredBy(r.id);
+                        return ids.length === 0 ? <Typography.Text type="secondary">—</Typography.Text>
+                            : <Space size={[4, 4]} wrap>{ids.map((id) => <Tag key={id}>{categoryName(id)}</Tag>)}</Space>;
+                    } }] : []),
+                { title: t("common.status"), dataIndex: "active", width: 110, render: (a: boolean, r: AllocationRuleItem) => (
+                        COMPUTED.includes(r.purpose) ? <Tag>{t("allocation.computed.tag")}</Tag> : <ActiveTag active={a} />) },
             ]}
+            header={<Alert type="info" showIcon style={{ marginBottom: 12 }} title={t("allocation.computed.notice")} />}
+            afterSave={async (saved, values) => {
+                if (coverable && values.active && !COMPUTED.includes(saved.purpose)) {
+                    await setRuleCategories(saved.id, values.categoryIds);
+                    await client.invalidateQueries({ queryKey: ["funds"] });
+                }
+            }}
             resolver={zodResolver(schema)}
             emptyValues={() => ({ name: "", purpose: "MAINTENANCE", basis: "COLLECTIONS_PERCENT", rate: null, amount: null,
-                active: true, method: "" })}
+                active: true, method: "", categoryIds: [] })}
             toValues={(r) => ({ name: r.name, purpose: r.purpose, basis: r.basis, rate: r.rate, amount: r.amount,
-                active: r.active, method: r.method })}
-            toBody={(v) => ({ ...v, rate: isPercentBasis(v.basis) ? v.rate : null, amount: isPercentBasis(v.basis) ? null : v.amount })}
-            fields={["name", "purpose", "basis", "rate", "amount", "active", "method"]}
+                active: r.active, method: r.method, categoryIds: coveredBy(r.id) })}
+            toBody={({ categoryIds: _covered, ...v }) => ({ ...v, rate: isPercentBasis(v.basis) ? v.rate : null,
+                amount: isPercentBasis(v.basis) ? null : v.amount })}
+            fields={["name", "purpose", "basis", "rate", "amount", "active", "method", "categoryIds"]}
             renderForm={({ control, watch }) => {
                 const basis = watch("basis");
                 return (
@@ -87,7 +118,12 @@ export function ProvisionsSection() {
                         </Field>
                         <Field control={control} name="purpose" label={t("allocation.purpose")} required>
                             {(f) => <Select id="purpose" value={f.value ?? undefined} onChange={f.onChange}
-                                            options={ALLOCATION_PURPOSES.map((p) => ({ value: p, label: t(`enum.AllocationPurpose.${p}`) }))} />}
+                                            options={ALLOCATION_PURPOSES.map((p) => ({
+                                                value: p,
+                                                disabled: COMPUTED.includes(p) && f.value !== p,
+                                                label: COMPUTED.includes(p) ? `${t(`enum.AllocationPurpose.${p}`)} — ${t("allocation.computed.tag")}`
+                                                    : t(`enum.AllocationPurpose.${p}`),
+                                            }))} />}
                         </Field>
                         <Field control={control} name="basis" label={t("allocation.basis")} required
                                extra={basis && ADVANCED_BASES.includes(basis) ? <PlanLock feature="advanced_provisions" /> : null}>
@@ -119,6 +155,15 @@ export function ProvisionsSection() {
                         )}
                         <Field control={control} name="method" label={t("allocation.method")} help={t("allocation.method.help")} required>
                             {(f) => <Input.TextArea {...f} id="method" rows={2} maxLength={500} />}
+                        </Field>
+                        <Field control={control} name="categoryIds" label={t("allocation.categories")}
+                               help={coverable ? t("allocation.categories.help") : undefined}
+                               extra={!envelopes.entitled ? <PlanLock feature="fund_accounting" /> : null}>
+                            {(f) => (
+                                <Select id="categoryIds" mode="multiple" value={f.value} onChange={f.onChange} disabled={!coverable}
+                                        showSearch={{optionFilterProp: "label"}} placeholder={t("fund.owner")}
+                                        options={(funds.data?.categories ?? []).map((c) => ({ value: c.id, label: c.name }))} />
+                            )}
                         </Field>
                         <Field control={control} name="active">
                             {(f) => <Checkbox checked={f.value} onChange={(e) => f.onChange(e.target.checked)}>{t("reference.active")}</Checkbox>}

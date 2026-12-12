@@ -67,6 +67,13 @@ public class AlertService {
                     ModuleArea.TREASURY_CONTROL, "alert.fund.negative.title", List.of(f.name()),
                     "alert.fund.negative.detail", List.of(f.shortfall()), null, null, null));
         }
+        // the collections do not cover what the envelopes are owed: review the provisions (decision of 12/12/2026)
+        FundService.Shortfall late = funds.carriedOver();
+        if (late != null) {
+            alerts.add(alert("fund:carried", AppAlert.Severity.WARNING, AppAlert.Kind.FUND, "funds",
+                    ModuleArea.FUNDS, "alert.fund.carried.title", List.of(late.shortfall()),
+                    "alert.fund.carried.detail", List.of(late.name()), null, null, null));
+        }
         alerts.sort(Comparator.comparing(AppAlert::severity)
                 .thenComparing(a -> a.date() == null ? LocalDate.MAX : a.date()));
         return List.copyOf(alerts);

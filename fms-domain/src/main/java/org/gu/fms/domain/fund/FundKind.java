@@ -10,5 +10,10 @@ public enum FundKind {
     /** Les salaires (chauffeurs et employés) : un seul par organisation. */
     PAYROLL,
     /** Un emprunt : seul ce GL (ou celui du propriétaire) rembourse ses échéances. */
-    LOAN
+    LOAN,
+    /**
+     * Les taxes (ADR SaaS-010) : charges patronales, retenues des bulletins (CNSS salariale, ITS) à reverser et impôts
+     * de l'entreprise. Un seul par organisation.
+     */
+    TAX
 }

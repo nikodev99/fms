@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, post, put } from "@/lib/api.ts";
-import type { FundEntry, FundsOverview, FundTransferRequest } from "./types";
+import type { DayView, FundEntry, FundsOverview, FundTransferRequest, GapLine } from "./types";
 
 /** Owner and accountant; the funds are followed with fund_accounting (otherwise: history only). */
 export function useFunds(month: string, enabled = true) {
@@ -29,3 +29,28 @@ export const useFundTransfer = () => useFundMutation((r: FundTransferRequest) =>
 export const useFundCategories = () =>
     useFundMutation(({ fundId, categoryIds }: { fundId: number; categoryIds: number[] }) =>
         put<FundsOverview>(`/api/funds/${fundId}/categories`, { categoryIds }));
+
+/** The day's collections and where they go (Standard, owner and accountant). */
+export function useFundDay(date: string, enabled = true) {
+    return useQuery({
+        queryKey: ["funds", "day", date],
+        queryFn: () => api<DayView>(`/api/funds/day?date=${date}`),
+        enabled,
+    });
+}
+
+export function useFundGaps(from: string, to: string, enabled = true) {
+    return useQuery({
+        queryKey: ["funds", "gaps", from, to],
+        queryFn: () => api<GapLine[]>(`/api/funds/gaps?from=${from}&to=${to}`),
+        enabled,
+    });
+}
+
+/** The categories a provision rule covers (its envelope created if needed). */
+export const setRuleCategories = (ruleId: number, categoryIds: number[]) =>
+    put<FundsOverview>(`/api/funds/rules/${ruleId}/categories`, { categoryIds });
+
+export const useCoverCategory = () =>
+    useFundMutation(({ categoryId, fundId }: { categoryId: number; fundId: number | null }) =>
+        put<FundsOverview>(`/api/funds/cover/${categoryId}`, { fundId }));

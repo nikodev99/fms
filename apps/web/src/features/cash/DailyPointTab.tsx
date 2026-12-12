@@ -2,14 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import dayjs from "dayjs";
 import { Alert, App, Button, DatePicker, Empty, Input, Modal, Select, Space, Table, Tag, Typography, type TableColumnsType } from "antd";
 import { CheckOutlined } from "@ant-design/icons";
-import { useDailyPoint, useValidatePoint } from "@/features/collections/api";
-import type { DaySituation, PointDecision, PointRow } from "@/features/collections/types";
+import { useDailyPoint, useValidatePoint } from "../collections/api";
+import type { DaySituation, PointDecision, PointRow } from "../collections/types";
 import { Kpi, Kpis } from "@/components/finance/Kpi";
 import { Amount } from "@/components/finance/Amount";
 import { ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { API_DATE_FORMAT, DATE_FORMAT, formatDate, formatMoney } from "@/lib/format";
 import { t } from "@/i18n/t";
+import { DayEnvelopes } from "./DayEnvelopes";
 
 type Decisions = Record<number, { situation: DaySituation; reason: string }>;
 
@@ -127,7 +128,7 @@ export function DailyPointTab() {
             </div>
             {data && !data.covered && <Alert type="warning" showIcon style={{ marginBottom: 12 }} title={t("dailyPoint.notCovered")} />}
             {data?.restDay && <Alert type="info" showIcon style={{ marginBottom: 12 }} title={t("dailyPoint.restDay")} />}
-            {error && <Alert type="error" showIcon style={{ marginBottom: 12 }} title={error} closable={{ onClose: () => setError(null) }} />}
+            {error && <Alert type="error" showIcon closable={{ onClose: () => setError(null) }} style={{ marginBottom: 12 }} title={error} />}
             {data && (
                 <Kpis>
                     <Kpi label={t("dailyPoint.kpi.expected")} value={formatMoney(data.expected, data.currency)} />
@@ -144,6 +145,7 @@ export function DailyPointTab() {
                                  loading={day.isPending || day.isFetching} pagination={false} scroll={{ x: 1000 }}
                                  locale={{ emptyText: <Empty description={t("dailyPoint.empty.text")} /> }} />
             )}
+            <DayEnvelopes date={date} />
             <Modal open={confirming} title={t("dailyPoint.confirm.title", formatDate(date))} okText={t("dailyPoint.validate")}
                    cancelText={t("common.cancel")} onCancel={() => setConfirming(false)} onOk={() => void submit()}
                    okButtonProps={{ loading: validate.isPending }}>

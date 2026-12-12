@@ -1,10 +1,16 @@
 /** Mirrors of the server's FundViews (fund/api): funds (GL) of ADR SaaS-009. Amounts: minor units of `currency`. */
 import type { AllocationBasis, AllocationPurpose } from "../settings/api";
 
-export type FundKind = "PROVISION" | "PAYROLL" | "LOAN";
-export type FundEntryKind = "ALLOCATION" | "SPENDING" | "REVERSAL" | "TRANSFER";
+export type FundKind = "PROVISION" | "PAYROLL" | "LOAN" | "TAX";
+export type FundEntryKind = "ALLOCATION" | "SPENDING" | "REVERSAL" | "TRANSFER" | "WITHHOLDING" | "RELEASE";
+export const TAX_PERIODICITIES = ["MONTHLY", "QUARTERLY", "YEARLY"] as const;
+export type TaxPeriodicity = (typeof TAX_PERIODICITIES)[number];
 
-/** A fund with its balance today and its movements of the month (spent: outflows paid, reversals deducted). */
+/**
+ * An envelope with its balance today and the month's movements: owed (dues created), allocated (received from the
+ * collections), spent (outflows paid, reversals deducted), transferred (owner), regularised (payslips); backlog: owed
+ * and not received yet.
+ */
 export interface Fund {
     id: number;
     kind: FundKind;
@@ -15,9 +21,12 @@ export interface Fund {
     purpose: AllocationPurpose | null;
     loanId: number | null;
     balance: number;
+    owed: number;
     allocated: number;
     spent: number;
     transferred: number;
+    regularised: number;
+    backlog: number;
     negative: boolean;
     categoryIds: number[];
 }
@@ -38,7 +47,11 @@ export interface FundsOverview {
     reserved: number;
     /** The owner's fund: consolidated − reserved. */
     owner: number;
+    /** Owed to the envelopes and not received yet ("reste à constituer"). */
+    backlog: number;
     funds: Fund[];
+    /** What each envelope should receive over the month (every plan; the only view of Basic). */
+    plan: PlanLine[];
     categories: CategoryLink[];
     currency: string;
 }
@@ -64,4 +77,49 @@ export interface FundTransferRequest {
     toFundId: number | null;
     amount: number | null;
     label: string | null;
+}
+
+export interface PlanLine {
+    kind: "PAYROLL" | "TAX" | "LOAN" | "PROVISION";
+    name: string;
+    amount: number;
+    /** Text key of how it is computed. */
+    basis: string;
+}
+
+/** A line of the gaps register (information only); gap = actual − estimated. */
+export interface GapLine {
+    id: number;
+    payslipId: number;
+    payeeName: string;
+    period: string;
+    fundId: number;
+    fundName: string;
+    estimated: number;
+    actual: number;
+    gap: number;
+    withheld: number;
+    cancelled: boolean;
+    createdAt: string;
+}
+
+/** Daily cash page: where the day's collections go. */
+export interface DayView {
+    date: string;
+    validatedReceived: number;
+    pendingReceived: number;
+    funds: { fundId: number | null; name: string; kind: FundKind | null; allocated: number; pending: number }[];
+    drivers: { driverId: number; name: string; received: number; validated: boolean; payroll: number; tax: number; rest: number }[];
+    backlogBefore: number;
+    currency: string;
+}
+
+export interface CompanyTaxItem {
+    id: number;
+    version: number;
+    name: string;
+    amount: number;
+    periodicity: TaxPeriodicity;
+    active: boolean;
+    notes: string | null;
 }

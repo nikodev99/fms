@@ -8,7 +8,7 @@ import { t } from "@/i18n/t.ts";
  */
 const FEATURE_LABELS: Record<string, string> = {
     mobile_money_payouts: "Paiement des salaires par Mobile Money",
-    fund_accounting: "Enveloppes (GL) : chaque provision, les salaires et la part du propriétaire suivis au franc près",
+    fund_accounting: "Enveloppes (GL) : Salaires, Taxes et chaque provision remplis par les versements, la part du propriétaire au franc près",
     advanced_loans: "Suivi complet des crédits véhicules, remboursés par leur enveloppe",
     vehicle_profitability: "Rentabilité avancée par véhicule : le vrai bénéfice de chaque véhicule",
     driver_comparison: "Comparaison des chauffeurs : régularité et projection sur la période",

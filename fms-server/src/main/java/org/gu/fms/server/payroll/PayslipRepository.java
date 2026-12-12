@@ -21,6 +21,11 @@ public interface PayslipRepository extends JpaRepository<PayslipEntity, Long> {
 
     List<PayslipEntity> findByOrganisationIdAndStatus(Long organisationId, PayslipStatus status);
 
+    /** Payees whose payslip of a month is validated or paid: [driver id, employee id]. */
+    @Query(nativeQuery = true, value = "select driver_id, employee_id from payslip where organisation_id = :org"
+            + " and period = :period and status in ('VALIDATED', 'PAID')")
+    List<Object[]> settled(@Param("org") long organisationId, @Param("period") LocalDate period);
+
     Optional<PayslipEntity> findFirstByOrganisationIdAndPeriodAndDriverIdAndStatusNot(Long organisationId,
                                                                                       LocalDate period, Long driverId,
                                                                                       PayslipStatus status);

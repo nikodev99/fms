@@ -4,8 +4,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { ActiveTag, ReferenceList } from "../ReferenceList";
 import { TRANSACTION_NATURES, type TransactionCategoryItem, type TransactionDirection, type TransactionNature } from "../api";
-import { Field } from "@/components/Field.tsx";
-import { t } from "@/i18n/t.ts";
+import { Field } from "@/components/Field";
+import { CoverSelect, useEnvelopes } from "../../funds/CoverSelect";
+import { t } from "@/i18n/t";
 
 const required = t("validation.required");
 const DIRECTIONS: TransactionDirection[] = ["INFLOW", "OUTFLOW"];
@@ -25,6 +26,8 @@ type Values = z.input<typeof schema>;
 /** Settings › Collections and finances › Transaction categories (desktop CategoriesScreen). */
 export function TransactionCategoriesSection() {
     const [direction, setDirection] = useState<TransactionDirection | "ALL">("ALL");
+    // "Paid by" (envelopes, Standard): read by the owner and the accountant; system categories included
+    const { reader } = useEnvelopes();
     return (
         <ReferenceList<TransactionCategoryItem, Values>
             section="TRANSACTION_CATEGORIES"
@@ -53,6 +56,9 @@ export function TransactionCategoriesSection() {
                 { title: t("txCategory.kind"), dataIndex: "system", width: 120,
                     render: (s: boolean) => (s ? <Tag>{t("txCategory.system")}</Tag> : t("txCategory.custom")) },
                 { title: t("common.status"), dataIndex: "active", width: 110, render: (a: boolean) => <ActiveTag active={a} /> },
+                ...(reader ? [{ title: t("txCategory.coveredBy"), key: "cover", width: 200,
+                    render: (_: unknown, c: TransactionCategoryItem) => (c.direction === "OUTFLOW" && c.nature !== "TRANSFER"
+                        ? <CoverSelect categoryId={c.id} /> : null) }] : []),
             ]}
             resolver={zodResolver(schema)}
             emptyValues={() => ({ name: "", direction: direction === "ALL" ? "OUTFLOW" : direction, nature: "OPERATING",

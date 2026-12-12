@@ -18,6 +18,7 @@ import org.gu.fms.server.driver.DriverEntity;
 import org.gu.fms.server.driver.DriverRepository;
 import org.gu.fms.server.employee.EmployeeService;
 import org.gu.fms.server.finance.*;
+import org.gu.fms.server.fund.FundService;
 import org.gu.fms.server.loan.api.*;
 import org.gu.fms.server.org.OrganizationEntity;
 import org.gu.fms.server.org.OrganizationService;
@@ -86,13 +87,15 @@ public class PayrollService {
     private final CurrentUser currentUser;
     private final AuditLog audit;
     private final Clock clock;
+    private final org.springframework.beans.factory.ObjectProvider<FundService> funds;
 
     public PayrollService(PayslipRepository payslips, PayslipLineRepository lines, DriverRepository drivers,
                           EmployeeService employees, CollectionEntryRepository collections, PayrollContributionRepository contributions,
                           ItsBandRepository itsBands, ItsSettingsService its, RecoveryPolicyService policy,
                           OperationsSettingsService operations, DriverLedgerService driverLedger, Ledger ledger,
                           TreasuryNames names, OrganizationService organisations, SettingsAccess access,
-                          CurrentUser currentUser, AuditLog audit, Clock clock) {
+                          CurrentUser currentUser, AuditLog audit, Clock clock,
+                          org.springframework.beans.factory.ObjectProvider<FundService> funds) {
         this.payslips = payslips;
         this.lines = lines;
         this.drivers = drivers;
@@ -111,6 +114,7 @@ public class PayrollService {
         this.currentUser = currentUser;
         this.audit = audit;
         this.clock = clock;
+        this.funds = funds;
     }
 
     // ------------------------------------------------------------------ reading
@@ -135,7 +139,7 @@ public class PayrollService {
     public PayslipView get(long id) {
         requireRead();
         OrganizationEntity org = organisations.current();
-        return views(org, List.of(find(org, id))).get(0);
+        return views(org, List.of(find(org, id))).getFirst();
     }
 
     static PayrollView.Totals totals(List<PayslipView> rows) {
@@ -261,7 +265,7 @@ public class PayrollService {
         ValidationException.throwIfAny(errors);
         PayrollResult result = lowered ? PayrollCalculator.calculate(input(org, p.period(), d, adjustment, wanted)) : probe;
         store(org, entity, d, adjustment, reason, lowered ? note : null, result);
-        return views(org, List.of(entity)).get(0);
+        return views(org, List.of(entity)).getFirst();
     }
 
     // ------------------------------------------------------------------ validation, payment, cancellation
@@ -300,9 +304,11 @@ public class PayrollService {
             driverLedger.post(org, d.driverId(), today, LedgerRubric.OTHER_DEBT, -fresh.otherDebtRecovered().minor(),
                     LedgerSource.PAYROLL, id, label);
         }
+        // envelopes (Standard): withholdings to Taxes, gaps owed again or given back (ADR SaaS-010)
+        funds.ifAvailable(f -> f.payslipValidated(org, entity));
         audit.updated(AUDIT_TYPE, id, Map.of("status", PayslipStatus.DRAFT.name()),
                 Map.of("status", PayslipStatus.VALIDATED.name(), "netPayable", fresh.netPayable().minor()), null);
-        return views(org, List.of(entity)).get(0);
+        return views(org, List.of(entity)).getFirst();
     }
 
     /** Records the payment made outside the application: an outflow linked to the payslip (owner). */
@@ -336,7 +342,7 @@ public class PayrollService {
         payslips.saveAndFlush(entity);
         audit.updated(AUDIT_TYPE, id, Map.of("status", PayslipStatus.VALIDATED.name()),
                 Map.of("status", PayslipStatus.PAID.name(), "amount", p.netPayable().minor()), reference);
-        return views(org, List.of(entity)).get(0);
+        return views(org, List.of(entity)).getFirst();
     }
 
     /**
@@ -364,7 +370,7 @@ public class PayrollService {
     public PayslipView reversePayment(long id, String reasonInput) {
         OrganizationEntity org = organisations.current();
         reversePayment(org, id, reason(reasonInput, "transaction.reversal.reasonRequired"));
-        return views(org, List.of(find(org, id))).get(0);
+        return views(org, List.of(find(org, id))).getFirst();
     }
 
     /** Cancels a draft or a validated payslip not paid (owner); validated recoveries go back to the driver account. */
@@ -384,12 +390,13 @@ public class PayrollService {
         if (p.status() == PayslipStatus.VALIDATED) {
             driverLedger.reverseBySource(org, LedgerSource.PAYROLL, id, organisations.today(org),
                     "Annulation du bulletin " + p.period());
+            funds.ifAvailable(f -> f.payslipCancelled(org, id));
         }
         entity.apply(p.cancelled(text), clock.instant());
         payslips.saveAndFlush(entity);
         audit.updated(AUDIT_TYPE, id, Map.of("status", p.status().name()),
                 Map.of("status", PayslipStatus.CANCELLED.name()), text);
-        return views(org, List.of(entity)).get(0);
+        return views(org, List.of(entity)).getFirst();
     }
 
     // ------------------------------------------------------------------ calculation
@@ -613,7 +620,7 @@ public class PayrollService {
         for (PayslipEntity e : entities) {
             Payslip p = e.toDomain(currency, linesById.getOrDefault(e.getId(), List.of()));
             Subject d = subjects.computeIfAbsent((e.getEmployeeId() != null ? "e" + e.getEmployeeId()
-                    : "d" + e.getDriverId()), k -> subject(org, e));
+                    : "d" + e.getDriverId()), _ -> subject(org, e));
             Recoveries max = null;
             List<String> warnings = List.of();
             if (p.status() == PayslipStatus.DRAFT) {

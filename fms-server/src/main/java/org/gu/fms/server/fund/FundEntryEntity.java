@@ -53,6 +53,10 @@ public class FundEntryEntity {
     @Column(length = 40, updatable = false)
     private String basis;
 
+    /** Payslip whose regularisation made this movement (WITHHOLDING, RELEASE). */
+    @Column(name = "payslip_id", updatable = false)
+    private Long payslipId;
+
     @Column(nullable = false, length = 200, updatable = false)
     private String label;
 
@@ -82,6 +86,20 @@ public class FundEntryEntity {
         this.createdBy = createdBy;
         this.createdAt = now;
     }
+
+    /** A movement of a payslip's regularisation (WITHHOLDING, RELEASE). */
+    public static FundEntryEntity ofPayslip(long organisationId, long fundId, LocalDate date, FundEntryKind kind,
+                                            long amount, long payslipId, Long peerFundId, String label,
+                                            String createdBy, Instant now) {
+        FundEntryEntity e = new FundEntryEntity(organisationId, fundId, date, kind, amount, null, null, null, peerFundId,
+                null, label, createdBy, now);
+        e.payslipId = payslipId;
+        return e;
+    }
+
+    public Long getPayslipId() { return payslipId; }
+
+    public Long getAllocationId() { return allocationId; }
 
     public Long getId() { return id; }
 

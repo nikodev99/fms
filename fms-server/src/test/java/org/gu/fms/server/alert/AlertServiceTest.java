@@ -38,9 +38,27 @@ class AlertServiceTest {
 
     /** Funds below zero returned by the stand-in fund service. */
     private static List<FundService.Shortfall> shortfalls = List.of();
+    /** Owed to the envelopes and not received, returned by the stand-in. */
+    private static FundService.Shortfall carried;
 
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 7);
     private static final Instant NOW = Instant.parse("2026-12-07T08:00:00Z");
+
+    @Test
+    void collectionsThatDoNotCoverTheEnvelopesAskToReviewTheProvisions() {
+        carried = new FundService.Shortfall(0, "Salaires, Taxes", "12 500 FCFA");
+        try {
+            AppAlert alert = only(service(true, List.of(), List.of(), true, true).collect());
+            assertEquals("fund:carried", alert.key());
+            assertEquals(AppAlert.Severity.WARNING, alert.severity());
+            assertFalse(alert.blocking());
+            assertEquals("alert.fund.carried.title", alert.titleKey());
+            assertEquals(List.of("12 500 FCFA"), alert.titleArgs());
+            assertEquals(List.of("Salaires, Taxes"), alert.detailArgs());
+        } finally {
+            carried = null;
+        }
+    }
 
     @Test
     void aNegativeFundWarnsWithoutBlocking() {
@@ -182,7 +200,7 @@ class AlertServiceTest {
 
     private static AppAlert only(List<AppAlert> alerts) {
         assertEquals(1, alerts.size());
-        return alerts.get(0);
+        return alerts.getFirst();
     }
 
     /**
@@ -231,10 +249,16 @@ class AlertServiceTest {
             }
         };
         FundService funds = new FundService(
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null) {
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null) {
             @Override
             public List<Shortfall> negative() {
                 return shortfalls;
+            }
+
+            @Override
+            public Shortfall carriedOver() {
+                return carried;
             }
         };
         return new AlertService(compliance, maintenance, operations, access, treasury, funds);

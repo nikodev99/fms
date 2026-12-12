@@ -42,6 +42,18 @@ public interface CollectionEntryRepository extends TenantRepository<CollectionEn
     List<Object[]> byDriverAndVehicle(@Param("org") long organisationId, @Param("from") LocalDate from,
                                       @Param("to") LocalDate to);
 
+    /** Received in [from, to] per driver: [driver id, total]. */
+    @Query(nativeQuery = true, value = "select driver_id,"
+            + " cast(sum(case when kind = 'CREDIT_NOTE' then -amount else amount end) as bigint) from collection_entry"
+            + " where organisation_id = :org and entry_date between :from and :to group by driver_id")
+    List<Object[]> byDriver(@Param("org") long organisationId, @Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    /** Received on a day per driver and vehicle (vehicle null if none): [driver id, vehicle id, total]. */
+    @Query(nativeQuery = true, value = "select driver_id, vehicle_id,"
+            + " cast(sum(case when kind = 'CREDIT_NOTE' then -amount else amount end) as bigint) from collection_entry"
+            + " where organisation_id = :org and entry_date = :day group by driver_id, vehicle_id")
+    List<Object[]> ofDay(@Param("org") long organisationId, @Param("day") LocalDate day);
+
     /** Drivers who paid (or got a credit note) in [from, to]. */
     @Query(nativeQuery = true, value = "select distinct driver_id from collection_entry where organisation_id = :org"
             + " and entry_date between :from and :to")

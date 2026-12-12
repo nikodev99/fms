@@ -116,6 +116,15 @@ public class EmployeeService {
                 .sum();
     }
 
+    /** Employees employed on a day (envelopes: their share of the day). */
+    public List<Employee> employedOn(OrganizationEntity org, LocalDate day) {
+        return employees.findByOrganisationIdOrderByLastNameAscFirstNameAsc(org.getId()).stream()
+                .map(e -> e.toDomain(org.currencyUnit()))
+                .filter(e -> e.status() == EmployeeStatus.ACTIVE && !e.hireDate().isAfter(day)
+                        && (e.endDate() == null || !e.endDate().isBefore(day)))
+                .toList();
+    }
+
     public Employee domain(OrganizationEntity org, long id) {
         return load(org, id).toDomain(org.currencyUnit());
     }
@@ -199,7 +208,7 @@ public class EmployeeService {
     private Members members(OrganizationEntity org) {
         List<MembershipEntity> list = memberships.findByOrganisationIdOrderByIdAsc(org.getId());
         Map<Long, String> roles = list.stream().collect(Collectors.toMap(MembershipEntity::getUserId,
-                m -> m.getRole().name(), (a, _) -> a));
+                m -> m.getRole().name(), (a, b) -> a));
         Map<Long, String> names = users.findAllById(roles.keySet()).stream()
                 .collect(Collectors.toMap(UserAccountEntity::getId, UserAccountEntity::getFullName));
         return new Members(names, roles);

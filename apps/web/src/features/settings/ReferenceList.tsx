@@ -5,11 +5,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm, type DefaultValues, type FieldValues, type Resolver, type UseFormReturn } from "react-hook-form";
 import { settingsKeys, type SettingsSection } from "./api";
 import { ReadOnlyNotice, useSectionAccess } from "./access";
-import { api, ApiError, post, put } from "@/lib/api.ts";
-import { applyServerErrors } from "@/lib/forms.ts";
-import { errorMessage } from "@/lib/errors.ts";
-import { t } from "@/i18n/t.ts";
-import {invalidateFleet} from "@/lib/fleetQueries.ts";
+import { api, ApiError, post, put } from "@/lib/api";
+import { applyServerErrors } from "@/lib/forms";
+import { invalidateFleet } from "@/lib/fleetQueries";
+import { errorMessage } from "@/lib/errors";
+import { t } from "@/i18n/t";
 
 interface Item {
     id: number;
@@ -47,6 +47,11 @@ export interface ReferenceListProps<T extends Item, V extends FieldValues> {
     header?: ReactNode;
     /** Called after a create/update/delete (e.g. other queries to refresh). */
     onChanged?: () => void;
+    /**
+     * Second request after a create/update, with what was saved (e.g. the categories a provision covers, kept by the
+     * envelopes). Its error is shown in the drawer, the item itself being saved.
+     */
+    afterSave?: (saved: T, values: V) => Promise<void>;
 }
 
 type Editing<T> = { mode: "closed" } | { mode: "create" } | { mode: "edit"; item: T };
@@ -100,6 +105,9 @@ export function ReferenceList<T extends Item, V extends FieldValues>(p: Referenc
         setGlobalErrors([]);
         try {
             const saved = await save.mutateAsync(values);
+            if (p.afterSave) {
+                await p.afterSave(saved, values);
+            }
             void message.success(t(item ? p.updatedKey : p.createdKey, p.labelOf(saved)));
             setEditing({ mode: "closed" });
         } catch (error) {

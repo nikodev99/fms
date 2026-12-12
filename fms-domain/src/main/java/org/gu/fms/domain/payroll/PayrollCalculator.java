@@ -3,7 +3,6 @@ package org.gu.fms.domain.payroll;
 import org.gu.fms.domain.collection.DriverBalance;
 import org.gu.fms.domain.common.FieldError;
 import org.gu.fms.domain.common.Percent;
-import org.gu.fms.domain.driver.Driver;
 import org.gu.fms.domain.driver.PayScheme;
 import org.gu.fms.domain.money.CurrencyUnit;
 import org.gu.fms.domain.money.Money;
@@ -22,11 +21,11 @@ import java.util.*;
  *   <li>Brut = fixe + commission + ajustement (jamais négatif).</li>
  *   <li>Cotisations en vigueur au 1er du mois, si « Appliquer » = Oui ; CNSS, CAMU et TUS seulement pour un
  *       chauffeur déclaré à la CNSS. Assiette = min(brut, plafond) − plancher.</li>
- *   <li>ITS (si activé et chauffeur assujetti) : barème annuel appliqué au brut × 12 diminués de la retraite
+ *   <li>ITS (si activé et chauffeur assujetti) : barème annuel appliqué au brut × 12 diminué de la retraite
  *       salariale × 12 (voir {@link ItsScale}), puis divisé par 12.</li>
  *   <li>Net avant retenues = brut − cotisations salariales − ITS.</li>
  *   <li>Retenues proposées, dans cet ordre et dans la limite du net : avances, manquants, autres dettes
- *       (manquants + autres dettes plafonnées par la politique). L'utilisateur peut les diminuer.</li>
+ *       (manquants + autres dettes plafonnés par la politique). L'utilisateur peut les diminuer.</li>
  *   <li>Coût employeur = brut + charges patronales (c'est lui qui entre dans le résultat).</li>
  * </ol>
  * Arrondi commercial (demi supérieur) au franc pour la commission, chaque cotisation et l'ITS mensuel.
@@ -176,6 +175,37 @@ public final class PayrollCalculator {
         debtRoom = debtRoom.minus(shortage);
         Money other = policy.recoverOtherDebts() ? min(balance.otherDebtDue(), debtRoom) : zero;
         return new Recoveries(advance, shortage, other);
+    }
+
+    /**
+     * Charges patronales d'un salarié sur un brut donné, avec les plafonds et planchers en vigueur à cette date : celles
+     * que le bulletin calculera (ADR SaaS-010, enveloppe Taxes ; estimation pour un fixe, exacte si le brut l'est).
+     */
+    public static Money employerCharges(List<PayrollContribution> contributions, Payee payee, LocalDate day, Money gross) {
+        Money total = Money.zero(gross.currency());
+        if (gross.isNegative() || gross.isZero()) {
+            return total;
+        }
+        for (PayrollContribution c : inForce(contributions, day)) {
+            if (c.enabled() && c.payer() == ContributionPayer.EMPLOYER && appliesTo(c, payee)) {
+                total = total.plus(base(gross, c).percent(c.rate().value(), ROUNDING));
+            }
+        }
+        return total;
+    }
+
+    /**
+     * Somme des taux patronaux qui s'appliquent à un salarié à cette date, sans plafond : la part des charges prise sur
+     * chaque commission au fil des versements (régularisée à la validation du bulletin).
+     */
+    public static Percent employerRate(List<PayrollContribution> contributions, Payee payee, LocalDate day) {
+        Percent total = Percent.ZERO;
+        for (PayrollContribution c : inForce(contributions, day)) {
+            if (c.enabled() && c.payer() == ContributionPayer.EMPLOYER && appliesTo(c, payee)) {
+                total = total.plus(c.rate());
+            }
+        }
+        return total;
     }
 
     private static boolean appliesTo(PayrollContribution c, Payee d) {

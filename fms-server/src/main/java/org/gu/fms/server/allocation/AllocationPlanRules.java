@@ -1,6 +1,7 @@
 package org.gu.fms.server.allocation;
 
 import org.gu.fms.domain.allocation.AllocationBasis;
+import org.gu.fms.domain.allocation.AllocationPurpose;
 import org.gu.fms.domain.allocation.AllocationRule;
 
 import java.util.EnumSet;
@@ -23,6 +24,14 @@ public final class AllocationPlanRules {
             AllocationBasis.NET_COLLECTIONS_PERCENT,
             AllocationBasis.FIXED_MONTHLY_PER_VEHICLE,
             AllocationBasis.PER_KM);
+
+    /**
+     * Purposes the SaaS now computes itself (ADR SaaS-010, every plan): driver pay and employer charges (Salaries and
+     * Taxes, from the payroll settings), taxes (company taxes), loan repayments (the schedules). A rule for them would
+     * count them twice: it cannot be active. The desktop keeps them (no computed envelopes there).
+     */
+    public static final Set<AllocationPurpose> COMPUTED_PURPOSES = EnumSet.of(AllocationPurpose.DRIVER_PAY,
+            AllocationPurpose.PAYROLL_CHARGES, AllocationPurpose.TAXES, AllocationPurpose.LOAN_REPAYMENT);
 
     private AllocationPlanRules() {
     }

@@ -26,7 +26,12 @@ public interface FundEntryRepository extends JpaRepository<FundEntryEntity, Long
                                                                                            Long fundId, LocalDate from,
                                                                                            LocalDate to);
 
-    Optional<FundEntryEntity> findFirstByOrganisationIdAndTransactionIdAndKind(Long organisationId, Long transactionId, FundEntryKind kind);
+    Optional<FundEntryEntity> findFirstByOrganisationIdAndTransactionIdAndKind(Long organisationId, Long transactionId,
+                                                                               FundEntryKind kind);
+
+    List<FundEntryEntity> findByOrganisationIdAndKindAndDate(Long organisationId, FundEntryKind kind, LocalDate date);
+
+    List<FundEntryEntity> findByOrganisationIdAndPayslipIdOrderByIdAsc(Long organisationId, Long payslipId);
 
     List<FundEntryEntity> findByOrganisationIdAndTransactionIdIn(Long organisationId, List<Long> transactionIds);
 }
