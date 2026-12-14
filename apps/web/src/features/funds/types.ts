@@ -127,6 +127,8 @@ export interface DayView {
     funds: DayFund[];
     drivers: { driverId: number; name: string; received: number; validated: boolean; payroll: number; tax: number; rest: number }[];
     backlogBefore: number;
+    /** how the collections are shared out (ADR SaaS-014) */
+    mode: import("../settings/api").DistributionMode;
     currency: string;
 }
 

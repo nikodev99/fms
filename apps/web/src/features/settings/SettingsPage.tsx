@@ -21,10 +21,10 @@ import { ContributionsSection } from "./sections/ContributionsSection";
 import { ItsSection } from "./sections/ItsSection";
 import { RecoveriesSection } from "./sections/RecoveriesSection";
 import { ProvisionsSection } from "./sections/ProvisionsSection";
-import { LoansFundingSection } from "./sections/LoansFundingSection";
+import { EnvelopesPolicySection } from "./sections/EnvelopesPolicySection";
 import { CompanyTaxesSection } from "./sections/CompanyTaxesSection";
-import { useSession } from "@/lib/session.ts";
-import { t } from "@/i18n/t.ts";
+import { useSession } from "@/lib/session";
+import { t } from "@/i18n/t";
 
 /** Sections of Settings, same groups and order as the desktop SettingsScreen, plus the online account. */
 export const SETTINGS_TABS = [
@@ -74,7 +74,10 @@ const GROUPS: Group[] = [
             { key: "its", labelKey: "settings.its", icon: <CalculatorOutlined />, render: () => <ItsSection /> },
             { key: "recoveries", labelKey: "settings.recoveries", icon: <CreditCardOutlined />, render: () => <RecoveriesSection /> },
             { key: "company-taxes", labelKey: "settings.companyTaxes", icon: <AuditOutlined />, render: () => <CompanyTaxesSection /> },
-            { key: "provisions", labelKey: "settings.provisions", icon: <AppstoreOutlined />, render: () => <><LoansFundingSection /><ProvisionsSection /></> },
+            { key: "provisions", labelKey: "settings.provisions", icon: <AppstoreOutlined />, render: () => (
+                    // the provisions table has many columns: the tab takes the whole width of the page
+                    <div className="fms-settings-wide"><EnvelopesPolicySection /><ProvisionsSection /></div>
+                ) },
         ] },
     { labelKey: "settings.group.account", entries: [
             { key: "security", labelKey: "settings.tab.security", icon: <SafetyCertificateOutlined />, render: () => <SecurityTab /> },

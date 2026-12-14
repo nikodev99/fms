@@ -96,6 +96,18 @@ export interface TransactionRequest {
     reference: string | null;
     /** Funds (Standard): the fund that pays an outflow; null = the default (category's fund, else the owner's), 0 = the owner's. */
     fundId?: number | null;
+    /** The document an outflow pays: renewed with these dates (ADR SaaS-014). */
+    document?: DocumentPayment | null;
+}
+
+export interface DocumentPayment {
+    typeId: number;
+    subject: "VEHICLE" | "DRIVER";
+    /** blank keeps the current document's number */
+    number: string | null;
+    /** null = the transaction's date */
+    issuedOn: string | null;
+    expiresOn: string | null;
 }
 
 export interface Transfer {

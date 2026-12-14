@@ -3,8 +3,11 @@ package org.gu.fms.server.finance;
 import org.gu.fms.domain.common.FieldError;
 import org.gu.fms.domain.common.TextRules;
 import org.gu.fms.domain.common.ValidationException;
+import org.gu.fms.domain.document.DocumentType.DocumentSubject;
 import org.gu.fms.domain.finance.*;
+import org.gu.fms.server.doc.DocumentService;
 import org.gu.fms.server.driver.DriverRepository;
+import org.gu.fms.server.finance.api.DocumentPayment;
 import org.gu.fms.server.finance.api.TransactionRequest;
 import org.gu.fms.server.finance.api.TransactionView;
 import org.gu.fms.server.finance.api.TransactionsView;
@@ -44,11 +47,12 @@ public class TransactionService {
     private final OrganizationService organisations;
     private final SettingsAccess access;
     private final List<ReversalHandler> handlers;
+    private final DocumentService documents;
 
     public TransactionService(FinancialTransactionRepository transactions, TransactionCategoryRepository categories,
                               VehicleRepository vehicles, DriverRepository drivers, Ledger ledger,
                               TransferService transfers, TreasuryNames names, OrganizationService organisations,
-                              SettingsAccess access, List<ReversalHandler> handlers) {
+                              SettingsAccess access, List<ReversalHandler> handlers, DocumentService documents) {
         this.transactions = transactions;
         this.categories = categories;
         this.vehicles = vehicles;
@@ -59,6 +63,7 @@ public class TransactionService {
         this.organisations = organisations;
         this.access = access;
         this.handlers = List.copyOf(handlers);
+        this.documents = documents;
     }
 
     /** Entries dated in [from, to], newest first, optionally of one account, direction, category or vehicle. */
@@ -107,12 +112,32 @@ public class TransactionService {
             // the cashier records the outflow, the category says which fund pays it; choosing is the owner's
             errors.add(FieldError.of("fundId", "fund.choice.role"));
         }
+        DocumentPayment doc = r.document();
+        Long docOwner = null;
+        if (doc != null) {
+            if (r.direction() != TransactionDirection.OUTFLOW) {
+                errors.add(FieldError.of("document", "transaction.document.outflowOnly"));
+            } else if (doc.typeId() == null || doc.subject() == null) {
+                errors.add(FieldError.of("document", "validation.required"));
+            } else {
+                docOwner = doc.subject() == DocumentSubject.VEHICLE ? r.vehicleId() : r.driverId();
+                if (docOwner == null) {
+                    errors.add(FieldError.of(doc.subject() == DocumentSubject.VEHICLE ? "vehicleId" : "driverId",
+                            "transaction.document.ownerRequired"));
+                }
+            }
+        }
         ValidationException.throwIfAny(errors);
         FinancialTransaction draft = new FinancialTransaction(null, 0, r.date(), null, r.direction(), r.categoryId(),
                 null, r.accountId(), Inputs.money(r.amount(), org.currencyUnit()), r.vehicleId(), r.driverId(),
                 r.label(), r.reference(), TransactionSource.MANUAL, null, null, null, null);
         FinancialTransactionEntity saved = FundChoice.with(
                 r.direction() == TransactionDirection.OUTFLOW ? r.fundId() : null, () -> ledger.post(org, draft));
+        if (doc != null) {
+            // the document paid is renewed in the same transaction: a refused renewal cancels the outflow too
+            documents.paid(org, doc.subject(), docOwner, doc.typeId(), doc.number(),
+                    doc.issuedOn() == null ? saved.getDate() : doc.issuedOn(), doc.expiresOn(), saved.getId());
+        }
         return view(saved, names.load(org.getId()), org);
     }
 

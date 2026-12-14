@@ -9,7 +9,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
-import org.gu.fms.domain.document.DocumentType;
+import org.gu.fms.domain.document.DocumentType.DocumentSubject;
 import org.gu.fms.domain.document.FleetDocument;
 import org.gu.fms.domain.money.CurrencyUnit;
 import org.gu.fms.server.platform.crud.TenantEntity;
@@ -40,7 +40,7 @@ public class FleetDocumentEntity implements TenantEntity<FleetDocument> {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10, updatable = false)
-    private DocumentType.DocumentSubject subject;
+    private DocumentSubject subject;
 
     @Column(name = "vehicle_id", updatable = false)
     private Long vehicleId;
@@ -69,6 +69,10 @@ public class FleetDocumentEntity implements TenantEntity<FleetDocument> {
     @Column(length = 500)
     private String notes;
 
+    /** The outflow that paid this document, when it was renewed by a payment (ADR SaaS-014). */
+    @Column(name = "transaction_id", updatable = false)
+    private Long transactionId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -88,6 +92,16 @@ public class FleetDocumentEntity implements TenantEntity<FleetDocument> {
         this.replacesId = d.replacesId();
         this.createdAt = now;
         apply(d, now);
+    }
+
+    /** Marks a new document as paid by an outflow (before it is inserted). */
+    public FleetDocumentEntity paidBy(Long transaction) {
+        this.transactionId = transaction;
+        return this;
+    }
+
+    public Long getTransactionId() {
+        return transactionId;
     }
 
     @Override
@@ -119,12 +133,12 @@ public class FleetDocumentEntity implements TenantEntity<FleetDocument> {
     @Override
     public long getVersion() { return version; }
     public Long getTypeId() { return typeId; }
-    public DocumentType.DocumentSubject getSubject() { return subject; }
+    public DocumentSubject getSubject() { return subject; }
     public Long getReplacesId() { return replacesId; }
     public boolean isSuperseded() { return superseded; }
     public Instant getCreatedAt() { return createdAt; }
 
     public Long ownerId() {
-        return subject == DocumentType.DocumentSubject.VEHICLE ? vehicleId : driverId;
+        return subject == DocumentSubject.VEHICLE ? vehicleId : driverId;
     }
 }

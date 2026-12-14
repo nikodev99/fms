@@ -91,6 +91,17 @@ public class AlertService {
     private void documents(List<AppAlert> alerts) {
         for (ComplianceRowView r : compliance.rows()) {
             if (r.status() == DocumentStatus.VALID) {
+                // up to date but no scan or photo: a reminder to add the file (a document renewed by a payment starts
+                // without one, ADR SaaS-014); an expired or expiring document already has its own alert
+                if (r.document() != null && r.document().files().isEmpty()) {
+                    boolean vehicle = r.subject() == DocumentSubject.VEHICLE;
+                    String owner = r.subject() == DocumentSubject.DRIVER && !r.vehicleLabel().isEmpty()
+                            ? r.ownerLabel() + " · " + r.vehicleLabel() : r.ownerLabel();
+                    alerts.add(alert("docfile:" + r.key(), AppAlert.Severity.INFO, AppAlert.Kind.DOCUMENT, "documents",
+                            ModuleArea.FLEET, "alert.document.noFile", List.of(r.typeName(), owner),
+                            "alert.document.noFileDetail", List.of(), vehicle ? r.ownerId() : null,
+                            vehicle ? null : r.ownerId(), r.document().expiresOn()));
+                }
                 continue;
             }
             boolean critical = r.status() == DocumentStatus.EXPIRED && r.ownerInService();
@@ -153,7 +164,9 @@ public class AlertService {
                            Long vehicleId, Long driverId, LocalDate date) {
         boolean canFix = access.roleCanEdit(area);
         boolean fleet = access.roleCanEdit(ModuleArea.FLEET);
-        boolean offered = kind == AppAlert.Kind.DOCUMENT || kind == AppAlert.Kind.MAINTENANCE;
+        // putting out of service is offered for a real problem, not for a reminder (a file to add)
+        boolean offered = (kind == AppAlert.Kind.DOCUMENT || kind == AppAlert.Kind.MAINTENANCE)
+                && severity != AppAlert.Severity.INFO;
         AppAlert.OutOfService action = !fleet || !offered ? null
                 : vehicleId != null ? AppAlert.OutOfService.VEHICLE
                 : driverId != null ? AppAlert.OutOfService.DRIVER : null;

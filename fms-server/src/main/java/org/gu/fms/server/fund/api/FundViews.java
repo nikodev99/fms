@@ -2,6 +2,7 @@ package org.gu.fms.server.fund.api;
 
 import org.gu.fms.domain.allocation.AllocationBasis;
 import org.gu.fms.domain.allocation.AllocationPurpose;
+import org.gu.fms.domain.fund.DistributionMode;
 import org.gu.fms.domain.fund.FundEntryKind;
 import org.gu.fms.domain.fund.FundKind;
 
@@ -90,10 +91,13 @@ public final class FundViews {
 
     /**
      * Daily cash page (Standard): where the day's collections go. {@code allocated}: the validated part (written);
-     * {@code pending}: what the collections not validated yet would give if validated now (nothing written).
+     * {@code pending}: what the collections not validated yet would give if validated now (nothing written);
+     * {@code mode}: how the collections are shared out (ADR SaaS-014) — with DAY_DUES, what stays owed is not
+     * carried.
      */
     public record DayView(LocalDate date, long validatedReceived, long pendingReceived, List<DayFund> funds,
-                          List<DayDriver> drivers, long backlogBefore, String currency) {
+                          List<DayDriver> drivers, long backlogBefore,
+                          DistributionMode mode, String currency) {
     }
 
     /**

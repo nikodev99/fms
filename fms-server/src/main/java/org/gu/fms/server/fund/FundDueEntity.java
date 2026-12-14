@@ -20,6 +20,8 @@ public class FundDueEntity {
     public static final String SHARE = "SHARE";
     public static final String WITHHOLDING = "WITHHOLDING";
     public static final String REGULARISATION = "REGULARISATION";
+    /** What a day did not cover, written off when the next day is validated (mode DAY_DUES, ADR SaaS-014). */
+    public static final String WAIVED = "WAIVED";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

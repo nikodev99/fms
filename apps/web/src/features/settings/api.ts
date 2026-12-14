@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { invalidateFleet } from "@/lib/fleetQueries.ts";
-import { api, put } from "@/lib/api.ts";
+import { invalidateFleet } from "@/lib/fleetQueries";
+import { api, put } from "@/lib/api";
 
 /** Mirrors server SettingsSection: who may change what (fixed rights of the four roles). */
 export type SettingsSection =
@@ -118,9 +118,13 @@ export interface RecoveryPolicyForm {
  * Whether the collections fund the loans through the Emprunts GL (server FundPolicyForm, ADR SaaS-013): on by
  * default; off, the GL is switched off (no due, no share, no alert) and the instalments are paid by the owner's.
  */
+/** How the collections are shared out among the envelopes (ADR SaaS-014). */
+export type DistributionMode = "DAY_DUES" | "DAY_DUES_THEN_LATE" | "PRIORITY";
+
 export interface FundPolicyForm {
     version: number;
     loansFunded: boolean;
+    distribution: DistributionMode;
 }
 
 /** Scenario assumptions in percent (100 = as observed), 0 to 300 (ADR SaaS-013). */

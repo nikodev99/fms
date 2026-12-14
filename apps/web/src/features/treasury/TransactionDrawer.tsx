@@ -18,6 +18,17 @@ import { applyServerErrors } from "@/lib/forms";
 import { API_DATE_FORMAT, DATE_FORMAT, formatMoney } from "@/lib/format";
 import { t } from "@/i18n/t";
 import { glLabel, OWNER_GL } from "../funds/CoverSelect";
+import { useCompliance } from "../docs/api";
+import type { ComplianceRow } from "../docs/types";
+import { ApiError } from "@/lib/api";
+
+/** "Assurance · BZ 300 A — expire le 12/03/2027", "Visite technique · BZ 300 A — non enregistré". */
+function documentLabel(r: ComplianceRow): string {
+    const state = r.document === null ? t("transaction.document.missing")
+        : r.document.expiresOn ? t("transaction.document.expires", dayjs(r.document.expiresOn).format(DATE_FORMAT))
+            : t("transaction.document.noExpiry");
+    return `${r.typeName} · ${r.ownerLabel} — ${state}`;
+}
 
 const required = t("validation.required");
 
@@ -33,15 +44,25 @@ const schema = z.object({
     reference: z.string(),
     /** Funds (Standard): null = the default (the category's fund, else the owner's), 0 = the owner's, else a fund. */
     fundId: z.number().nullable(),
+    /** The document an outflow pays (ADR SaaS-014): key of a row of the documents table; null = none. */
+    documentKey: z.string().nullable(),
+    docIssuedOn: z.custom<Dayjs | null>(),
+    docExpiresOn: z.custom<Dayjs | null>(),
+    docNumber: z.string(),
 });
 
 type Values = z.input<typeof schema>;
 type Valid = z.output<typeof schema>;
 const FIELDS = Object.keys(schema.shape);
+/** The server names the document's fields "document.x". */
+const DOCUMENT_FIELDS: Record<string, string> = {
+    document: "documentKey", "document.typeId": "documentKey", "document.number": "docNumber",
+    "document.issuedOn": "docIssuedOn", "document.expiresOn": "docExpiresOn",
+};
 
 /**
  * Direct entry (instructions §4.4): the direction first, then a category of that direction (direct-entry categories
- * only: the others are fed by the modules). Never changed afterward: reversed (owner).
+ * only: the others are fed by the modules). Never changed afterwards: reversed (owner).
  */
 export function TransactionDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
     const { message } = App.useApp();
@@ -58,12 +79,27 @@ export function TransactionDrawer({ open, onClose }: { open: boolean; onClose: (
         if (open) {
             setErrors([]);
             form.reset({ direction: "OUTFLOW", categoryId: null, date: dayjs(), accountId: null, amount: null,
-                vehicleId: null, driverId: null, label: "", reference: "", fundId: null });
+                vehicleId: null, driverId: null, label: "", reference: "", fundId: null, documentKey: null, docIssuedOn: null,
+                docExpiresOn: null, docNumber: "" });
         }
     }, [open]);
 
     const direction = watch("direction") as Direction;
     const categoryId = watch("categoryId");
+    const vehicleId = watch("vehicleId");
+    const driverId = watch("driverId");
+    const documentKey = watch("documentKey");
+    // the documents listed for the chosen vehicle and driver (Documents page rows), current or missing
+    const compliance = useCompliance();
+    const documentRows = useMemo(() => (compliance.data ?? []).filter((r) => (r.subject === "VEHICLE" && r.ownerId === vehicleId)
+        || (r.subject === "DRIVER" && r.ownerId === driverId)), [compliance.data, vehicleId, driverId]);
+    const paidRow = documentRows.find((r) => r.key === documentKey) ?? null;
+    useEffect(() => {
+        // another vehicle or driver: the document chosen no longer belongs to them
+        if (documentKey !== null && !documentRows.some((r) => r.key === documentKey)) {
+            setValue("documentKey", null);
+        }
+    }, [documentRows, documentKey]);
     // the fund that pays an outflow: chosen by the owner and the accountant, with the funds (the cashier gets the default)
     const { me } = useSession();
     const fundsFeature = useFeature("fund_accounting");
@@ -103,12 +139,27 @@ export function TransactionDrawer({ open, onClose }: { open: boolean; onClose: (
             label: text(v.label),
             reference: text(v.reference),
             fundId: v.direction === "OUTFLOW" ? v.fundId : null,
+            document: v.direction === "OUTFLOW" && paidRow ? {
+                typeId: paidRow.typeId,
+                subject: paidRow.subject,
+                number: text(v.docNumber),
+                issuedOn: v.docIssuedOn ? v.docIssuedOn.format(API_DATE_FORMAT) : null,
+                expiresOn: v.docExpiresOn ? v.docExpiresOn.format(API_DATE_FORMAT) : null,
+            } : null,
         };
         try {
             const saved = await create.mutateAsync(request);
             void message.success(t("transaction.created", formatMoney(saved.amount, saved.currency), saved.categoryName));
+            if (paidRow) {
+                void message.info(t("transaction.document.renewed", paidRow.typeName, paidRow.ownerLabel));
+            }
             onClose();
         } catch (error) {
+            if (error instanceof ApiError) {
+                for (const fe of error.fieldErrors) {
+                    fe.field = DOCUMENT_FIELDS[fe.field] ?? fe.field;
+                }
+            }
             setErrors(applyServerErrors(error, form.setError, FIELDS));
         }
     });
@@ -187,6 +238,51 @@ export function TransactionDrawer({ open, onClose }: { open: boolean; onClose: (
                     </Field>
                 </Col>
             </Row>
+            {direction === "OUTFLOW" && (vehicleId !== null || driverId !== null) && documentRows.length > 0 && (
+                <>
+                    <div className="fms-form-section">{t("transaction.section.document")}</div>
+                    <Row gutter={16}>
+                        <Col span={24}>
+                            <Field control={control} name="documentKey" label={t("transaction.document")}
+                                   help={t("transaction.document.help")}>
+                                {(f) => <Select id="documentKey" allowClear value={f.value ?? undefined}
+                                                placeholder={t("transaction.document.none")}
+                                                onChange={(x: string | undefined) => {
+                                                    f.onChange(x ?? null);
+                                                    const row = documentRows.find((r) => r.key === x);
+                                                    setValue("docIssuedOn", watch("date") ?? dayjs());
+                                                    setValue("docExpiresOn", null);
+                                                    setValue("docNumber", row?.document?.number ?? "");
+                                                }}
+                                                options={documentRows.map((r) => ({ value: r.key, label: documentLabel(r) }))} />}
+                            </Field>
+                        </Col>
+                        {paidRow && (
+                            <>
+                                <Col span={12}>
+                                    <Field control={control} name="docIssuedOn" label={t("transaction.document.issuedOn")}>
+                                        {(f) => <DatePicker id="docIssuedOn" value={f.value ?? null} onChange={(d) => f.onChange(d)}
+                                                            format={DATE_FORMAT} style={{ width: "100%" }} />}
+                                    </Field>
+                                </Col>
+                                <Col span={12}>
+                                    <Field control={control} name="docExpiresOn" label={t("transaction.document.expiresOn")}
+                                           help={t("transaction.document.expiresOn.help")}>
+                                        {(f) => <DatePicker id="docExpiresOn" value={f.value ?? null} onChange={(d) => f.onChange(d)}
+                                                            format={DATE_FORMAT} style={{ width: "100%" }} />}
+                                    </Field>
+                                </Col>
+                                <Col span={24}>
+                                    <Field control={control} name="docNumber" label={t("transaction.document.number")}
+                                           help={t("transaction.document.number.help")}>
+                                        {(f) => <Input {...f} id="docNumber" maxLength={60} />}
+                                    </Field>
+                                </Col>
+                            </>
+                        )}
+                    </Row>
+                </>
+            )}
         </FormDrawer>
     );
 }

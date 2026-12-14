@@ -59,5 +59,33 @@ public interface FundDueRepository extends JpaRepository<FundDueEntity, Long> {
     List<Object[]> owedBetween(@Param("org") long organisationId, @Param("from") LocalDate from,
                                @Param("to") LocalDate to);
 
+    /** Shares owed per envelope dated on [from, to] (the day's dues, ADR SaaS-014): [fund id, sum]. */
+    @Query(nativeQuery = true, value = "select fund_id, cast(sum(amount) as bigint) from fund_due"
+            + " where organisation_id = :org and kind = 'SHARE' and loan_id is null and due_date between :from and :to"
+            + " group by fund_id")
+    List<Object[]> sharesBetween(@Param("org") long organisationId, @Param("from") LocalDate from,
+                                 @Param("to") LocalDate to);
+
+    /** Shares owed per loan dated on [from, to]: [loan id, sum]. */
+    @Query(nativeQuery = true, value = "select loan_id, cast(sum(amount) as bigint) from fund_due"
+            + " where organisation_id = :org and kind = 'SHARE' and loan_id is not null"
+            + " and due_date between :from and :to group by loan_id")
+    List<Object[]> loanSharesBetween(@Param("org") long organisationId, @Param("from") LocalDate from,
+                                     @Param("to") LocalDate to);
+
+    /** What the collections of [from, to] gave per envelope to the day's dues (not to the late): [fund id, sum]. */
+    @Query(nativeQuery = true, value = "select fund_id, cast(sum(amount) as bigint) from fund_entry"
+            + " where organisation_id = :org and kind = 'ALLOCATION' and loan_id is null"
+            + " and coalesce(basis, '') <> 'fund.basis.late' and entry_date between :from and :to group by fund_id")
+    List<Object[]> dayReceivedBetween(@Param("org") long organisationId, @Param("from") LocalDate from,
+                                      @Param("to") LocalDate to);
+
+    /** The same per loan: [loan id, sum]. */
+    @Query(nativeQuery = true, value = "select loan_id, cast(sum(amount) as bigint) from fund_entry"
+            + " where organisation_id = :org and kind = 'ALLOCATION' and loan_id is not null"
+            + " and coalesce(basis, '') <> 'fund.basis.late' and entry_date between :from and :to group by loan_id")
+    List<Object[]> dayLoanReceivedBetween(@Param("org") long organisationId, @Param("from") LocalDate from,
+                                          @Param("to") LocalDate to);
+
     List<FundDueEntity> findByOrganisationIdAndPayslipIdOrderByIdAsc(Long organisationId, Long payslipId);
 }

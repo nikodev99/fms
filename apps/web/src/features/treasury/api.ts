@@ -52,7 +52,14 @@ export function useCreateTransaction() {
     const client = useQueryClient();
     return useMutation({
         mutationFn: (request: TransactionRequest) => post<Transaction>("/api/transactions", request),
-        onSuccess: () => invalidateTreasury(client),
+        onSuccess: (_, request) => {
+            invalidateTreasury(client);
+            if (request.document) {
+                // the document paid was renewed: its table and the alerts change
+                void client.invalidateQueries({ queryKey: ["documents"] });
+                void client.invalidateQueries({ queryKey: ["alerts"] });
+            }
+        },
     });
 }
 

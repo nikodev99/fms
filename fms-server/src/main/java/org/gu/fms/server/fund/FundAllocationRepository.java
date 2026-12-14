@@ -14,4 +14,9 @@ public interface FundAllocationRepository extends JpaRepository<FundAllocationEn
     @Query(nativeQuery = true, value = "select max(allocation_date) from fund_allocation"
             + " where organisation_id = :org and kind = 'DAY' and first_of_day")
     LocalDate lastFixedDay(@Param("org") long organisationId);
+
+    /** Last day validated before {@code day}: the day's dues are those dated after it (ADR SaaS-014). */
+    @Query(nativeQuery = true, value = "select max(allocation_date) from fund_allocation"
+            + " where organisation_id = :org and kind = 'DAY' and allocation_date < :day")
+    LocalDate lastDayBefore(@Param("org") long organisationId, @Param("day") LocalDate day);
 }

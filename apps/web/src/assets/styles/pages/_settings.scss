@@ -66,6 +66,11 @@
   }
 }
 
+// A tab whose tables need the whole width of the page (Provisions)
+.fms-settings-wide .fms-settings-section {
+  max-width: none;
+}
+
 // Label followed by a plan lock ("Seuil de réparations proposé  [🔒 Standard]")
 .fms-field-label {
   display: inline-flex;
@@ -127,5 +132,15 @@
     max-width: 100%;
     max-height: 96px;
     object-fit: contain;
+  }
+}
+
+// Radio choices with a line of help under each: the radio at the top of its text
+.fms-choice-list .ant-radio-wrapper {
+  align-items: flex-start;
+
+  .ant-radio {
+    margin-top: 3px;
+    align-self: flex-start;
   }
 }

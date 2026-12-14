@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -81,7 +82,10 @@ public class DocumentService {
     @Transactional
     public DocumentView create(DocumentRequest request) {
         access.requireEdit(ModuleArea.FLEET);
-        OrganizationEntity org = organisations.current();
+        return create(organisations.current(), request, null);
+    }
+
+    private DocumentView create(OrganizationEntity org, DocumentRequest request, Long transactionId) {
         FleetDocument d = DocumentRules.normalize(toDomain(request, null, 0));
         List<FieldError> errors = new ArrayList<>(DocumentRules.validate(d, organisations.today(org)));
         DocumentTypeEntity type = check(org, d, errors);
@@ -95,7 +99,8 @@ public class DocumentService {
         }
         ValidationException.throwIfAny(errors);
 
-        FleetDocumentEntity entity = insert(new FleetDocumentEntity(org.getId(), d, clock.instant()), type);
+        FleetDocumentEntity entity = insert(new FleetDocumentEntity(org.getId(), d, clock.instant()).paidBy(transactionId),
+                type);
         DocumentView view = context(org).view(entity);
         audit.created(AUDIT_TYPE, entity.getId(), view);
         return view;
@@ -129,7 +134,10 @@ public class DocumentService {
     @Transactional
     public DocumentView renew(long previousId, DocumentRequest request) {
         access.requireEdit(ModuleArea.FLEET);
-        OrganizationEntity org = organisations.current();
+        return renew(organisations.current(), previousId, request, null);
+    }
+
+    private DocumentView renew(OrganizationEntity org, long previousId, DocumentRequest request, Long transactionId) {
         FleetDocumentEntity previous = load(previousId, org.getId(), request.version());
         FleetDocument stored = previous.toDomain(org.currencyUnit());
         FleetDocument next = DocumentRules.normalize(toDomain(request, null, 0));
@@ -141,12 +149,43 @@ public class DocumentService {
         previous.supersede(true, now);
         documents.saveAndFlush(previous);
         DocumentTypeEntity type = types.findByIdAndOrganisationId(stored.typeId(), org.getId()).orElse(null);
-        FleetDocumentEntity entity = insert(new FleetDocumentEntity(org.getId(), next.replacing(previousId), now), type);
+        FleetDocumentEntity entity = insert(new FleetDocumentEntity(org.getId(), next.replacing(previousId), now)
+                .paidBy(transactionId), type);
         DocumentView view = context(org).view(entity);
         audit.created(AUDIT_TYPE, entity.getId(), view);
         audit.updated(AUDIT_TYPE, previousId, Map.of("superseded", false), Map.of("superseded", true,
                 "supersededBy", entity.getId()), "renewed");
         return view;
+    }
+
+    /**
+     * An outflow paid this document (ADR SaaS-014): the current document of this type and owner is renewed with the
+     * new dates (issuer and notes kept), or the first one is created when none is recorded yet. The new document
+     * records the transaction. Called by the treasury in the transaction that posts the outflow: the member's right to
+     * record an outflow is checked there, not the right to edit the fleet. Field errors are prefixed "document."
+     */
+    @Transactional
+    public DocumentView paid(OrganizationEntity org, DocumentSubject subject, long ownerId, long typeId, String number,
+                             LocalDate issuedOn, LocalDate expiresOn, long transactionId) {
+        try {
+            Optional<FleetDocumentEntity> current = documents.findCurrent(org.getId(), typeId, subject, ownerId);
+            if (current.isPresent()) {
+                FleetDocument stored = current.get().toDomain(org.currencyUnit());
+                DocumentRequest request = new DocumentRequest(current.get().getVersion(), typeId, subject, ownerId,
+                        number == null || number.isBlank() ? stored.number() : number, stored.issuer(), issuedOn,
+                        expiresOn, null);
+                return renew(org, current.get().getId(), request, transactionId);
+            }
+            return create(org, new DocumentRequest(null, typeId, subject, ownerId, number, null, issuedOn, expiresOn,
+                    null), transactionId);
+        } catch (ValidationException e) {
+            List<FieldError> errors = new ArrayList<>();
+            for (FieldError fe : e.errors()) {
+                errors.add(new FieldError(fe.field() == null ? "document" : "document." + fe.field(), fe.messageKey(),
+                        fe.args()));
+            }
+            throw new ValidationException(errors);
+        }
     }
 
     /** Deletes a document typed by mistake: only the current one; its files go with it, its predecessor is restored. */
@@ -228,7 +267,7 @@ public class DocumentService {
         Context ctx = context(org);
         return documents.findByOrganisationIdAndSupersededFalse(org.getId()).stream()
                 .collect(Collectors.toMap(d -> d.getSubject() + ":" + d.ownerId() + ":" + d.getTypeId(), ctx::view,
-                        (a, b) -> a));
+                        (a, _) -> a));
     }
 
     // ------------------------------------------------------------------ internals
@@ -279,7 +318,7 @@ public class DocumentService {
 
     private Context context(OrganizationEntity org) {
         Map<Long, String> typeNames = types.findByOrganisationIdOrderBySubjectAscNameAsc(org.getId()).stream()
-                .collect(Collectors.toMap(DocumentTypeEntity::getId, DocumentTypeEntity::getName, (a, b) -> a));
+                .collect(Collectors.toMap(DocumentTypeEntity::getId, DocumentTypeEntity::getName, (a, _) -> a));
         Map<Long, List<DocumentView.FileView>> filesByDocument = links.infos(org.getId()).stream()
                 .collect(Collectors.groupingBy(DocumentFileInfo::documentId, Collectors.mapping(
                         f -> new DocumentView.FileView(f.fileId(), f.name(), f.contentType(), f.sizeBytes(), f.addedAt()),
@@ -294,7 +333,7 @@ public class DocumentService {
             return new DocumentView(e.getId(), e.getVersion(), d.typeId(), typeNames.getOrDefault(d.typeId(), "?"),
                     d.subject(), d.ownerId(), labels.of(d.subject(), d.ownerId()), d.number(), d.issuer(), d.issuedOn(),
                     d.expiresOn(), d.replacesId(), !d.superseded(), d.notes(), files.getOrDefault(e.getId(), List.of()),
-                    e.getCreatedAt());
+                    e.getCreatedAt(), e.getTransactionId());
         }
     }
 }

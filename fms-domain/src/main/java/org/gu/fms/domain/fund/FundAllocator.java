@@ -38,6 +38,11 @@ import java.util.*;
  * l'entreprise, échéances, provisions fixes) ne sont que des dûs créés une fois par jour calendaire
  * ({@link #fixedDues}), payés par les versements comme ci-dessus ; un emprunt n'est dû que le mois où tombe une
  * échéance, par part du jour de ce mois (décision du 12/12/2026).
+ *
+ * <p>Ce qui précède est le mode {@link DistributionMode#PRIORITY}. Les deux autres modes (ADR SaaS-014) séparent le
+ * <b>dû du jour</b> ({@code backlog}) du <b>retard</b> ({@code late}) : au pot commun, chaque enveloppe reçoit d'abord
+ * son dû du jour, au prorata quand l'argent ne suffit pas ; le retard n'est rattrapé qu'ensuite
+ * ({@link DistributionMode#DAY_DUES_THEN_LATE}) ou pas du tout ({@link DistributionMode#DAY_DUES}).
  */
 public final class FundAllocator {
 
@@ -50,6 +55,8 @@ public final class FundAllocator {
     public static final String BASIS_COMPANY_TAX = "fund.basis.companyTax";
     public static final String BASIS_LOAN = "fund.basis.loan";
     public static final String BASIS_DUES = "fund.basis.dues";
+    /** What a day pays of what stays owed from earlier days (mode {@link DistributionMode#DAY_DUES_THEN_LATE}). */
+    public static final String BASIS_LATE = "fund.basis.late";
 
     private FundAllocator() {
     }
@@ -106,15 +113,27 @@ public final class FundAllocator {
     }
 
     /**
-     * @param backlog     ce qui reste dû par enveloppe avant ce lot (dûs des jours passés et parts fixes du jour), hors
-     *                    GL Emprunts
+     * @param backlog     ce qui reste dû par enveloppe avant ce lot, hors GL Emprunts : en mode PRIORITY tout ce qui
+     *                    reste dû ; dans les deux autres modes, le dû du jour seulement
      * @param loanFundId  le GL Emprunts, null sans lui (alors {@code loans} est vide)
      * @param loans       emprunts actifs ; {@code provisions} : dans l'ordre de priorité entre elles
-     * @param loanBacklog ce qui reste dû par emprunt avant ce lot
+     * @param loanBacklog ce qui reste dû par emprunt avant ce lot (même distinction que {@code backlog})
+     * @param late        retard par enveloppe, hors GL Emprunts (dûs des jours précédents, écarts de bulletins) ; vide
+     *                    en mode DAY_DUES
+     * @param lateLoans   retard par emprunt
      */
     public record Input(List<Collection> collections, long payrollFundId, long taxFundId, Long loanFundId,
                         List<LoanTarget> loans, List<ProvisionTarget> provisions, Map<Long, Money> backlog,
-                        Map<Long, Money> loanBacklog, CurrencyUnit currency) {
+                        Map<Long, Money> loanBacklog, Map<Long, Money> late, Map<Long, Money> lateLoans,
+                        DistributionMode mode, CurrencyUnit currency) {
+
+        /** Mode PRIORITY : {@code backlog} et {@code loanBacklog} portent tout ce qui reste dû. */
+        public Input(List<Collection> collections, long payrollFundId, long taxFundId, Long loanFundId,
+                     List<LoanTarget> loans, List<ProvisionTarget> provisions, Map<Long, Money> backlog,
+                     Map<Long, Money> loanBacklog, CurrencyUnit currency) {
+            this(collections, payrollFundId, taxFundId, loanFundId, loans, provisions, backlog, loanBacklog, Map.of(),
+                    Map.of(), DistributionMode.PRIORITY, currency);
+        }
     }
 
     /**
@@ -154,8 +173,19 @@ public final class FundAllocator {
     public static Result allocate(Input in) {
         CurrencyUnit cur = in.currency();
         Money zero = Money.zero(cur);
+        DistributionMode mode = in.mode() == null ? DistributionMode.PRIORITY : in.mode();
         Map<Long, Money> backlog = positives(in.backlog());
         Map<Long, Money> loanBacklog = positives(in.loanBacklog());
+        Map<Long, Money> late = mode == DistributionMode.DAY_DUES ? new LinkedHashMap<>() : positives(in.late());
+        Map<Long, Money> lateLoans = mode == DistributionMode.DAY_DUES ? new LinkedHashMap<>()
+                : positives(in.lateLoans());
+        if (mode == DistributionMode.PRIORITY) {
+            // un seul dû : celui du jour et le retard ensemble, rempli enveloppe après enveloppe
+            late.forEach((k, v) -> backlog.merge(k, v, Money::plus));
+            lateLoans.forEach((k, v) -> loanBacklog.merge(k, v, Money::plus));
+            late.clear();
+            lateLoans.clear();
+        }
         List<Due> dues = new ArrayList<>();
         Map<String, Money> funded = new LinkedHashMap<>();   // "fundId|basis|loanId" → amount
         List<CollectionSplit> splits = new ArrayList<>();
@@ -262,29 +292,93 @@ public final class FundAllocator {
                 add(funded, p.fundId(), take, p.rule().basis() == null ? BASIS_DUES : "fund.basis." + p.rule().basis().name());
             }
         }
+        Map<Long, Money> vehicleLeft = new TreeMap<>(pots);
         for (Money rest : pots.values()) {
             common = common.plus(rest);
         }
 
-        // 3. pot commun : Salaires → Taxes → emprunts sans véhicule → provisions ; le reste au propriétaire
-        common = fill(funded, backlog, in.payrollFundId(), BASIS_DUES, common, zero);
-        common = fill(funded, backlog, in.taxFundId(), BASIS_DUES, common, zero);
-        for (LoanTarget l : loans) {
-            if (l.vehicleIds().isEmpty()) {
-                Money take = min(loanBacklog.getOrDefault(l.loanId(), zero), common);
+        if (mode == DistributionMode.PRIORITY) {
+            // 3. pot commun : Salaires → Taxes → emprunts sans véhicule → provisions ; le reste au propriétaire
+            common = fill(funded, backlog, in.payrollFundId(), BASIS_DUES, common, zero);
+            common = fill(funded, backlog, in.taxFundId(), BASIS_DUES, common, zero);
+            for (LoanTarget l : loans) {
+                if (l.vehicleIds().isEmpty()) {
+                    Money take = min(loanBacklog.getOrDefault(l.loanId(), zero), common);
+                    if (take.isPositive()) {
+                        loanBacklog.merge(l.loanId(), take.negate(), Money::plus);
+                        add(funded, in.loanFundId(), take, BASIS_LOAN, l.loanId());
+                        common = common.minus(take);
+                    }
+                }
+            }
+            for (ProvisionTarget p : in.provisions()) {
+                if (p.vehicleId() != null) {
+                    continue;
+                }
+                String basis = p.rule().basis() == null ? BASIS_DUES : "fund.basis." + p.rule().basis().name();
+                common = fill(funded, backlog, p.fundId(), basis, common, zero);
+            }
+        } else {
+            // 3. pot commun : le dû du jour de chaque enveloppe, au prorata si l'argent ne suffit pas
+            List<Share> day = new ArrayList<>();
+            day.add(new Share(in.payrollFundId(), null, BASIS_DUES, backlog.getOrDefault(in.payrollFundId(), zero)));
+            day.add(new Share(in.taxFundId(), null, BASIS_DUES, backlog.getOrDefault(in.taxFundId(), zero)));
+            for (LoanTarget l : loans) {
+                if (l.vehicleIds().isEmpty()) {
+                    day.add(new Share(in.loanFundId(), l.loanId(), BASIS_LOAN,
+                            loanBacklog.getOrDefault(l.loanId(), zero)));
+                }
+            }
+            for (ProvisionTarget p : in.provisions()) {
+                if (p.vehicleId() == null) {
+                    day.add(new Share(p.fundId(), null,
+                            p.rule().basis() == null ? BASIS_DUES : "fund.basis." + p.rule().basis().name(),
+                            backlog.getOrDefault(p.fundId(), zero)));
+                }
+            }
+            List<Money> given = prorata(day, common, zero);
+            for (int i = 0; i < day.size(); i++) {
+                Share sh = day.get(i);
+                Money take = given.get(i);
                 if (take.isPositive()) {
-                    loanBacklog.merge(l.loanId(), take.negate(), Money::plus);
-                    add(funded, in.loanFundId(), take, BASIS_LOAN, l.loanId());
+                    if (sh.loanId() == null) {
+                        backlog.merge(sh.fundId(), take.negate(), Money::plus);
+                        add(funded, sh.fundId(), take, sh.basis());
+                    } else {
+                        loanBacklog.merge(sh.loanId(), take.negate(), Money::plus);
+                        add(funded, sh.fundId(), take, sh.basis(), sh.loanId());
+                    }
                     common = common.minus(take);
                 }
             }
-        }
-        for (ProvisionTarget p : in.provisions()) {
-            if (p.vehicleId() != null) {
-                continue;
+
+            // 4. le retard, avec ce qui reste : Salaires → Taxes → emprunts → provisions (DAY_DUES_THEN_LATE) ;
+            // un emprunt ou une provision d'un véhicule ne prend que ce que ses véhicules ont laissé
+            if (mode == DistributionMode.DAY_DUES_THEN_LATE) {
+                common = fill(funded, late, in.payrollFundId(), BASIS_LATE, common, zero);
+                common = fill(funded, late, in.taxFundId(), BASIS_LATE, common, zero);
+                for (LoanTarget l : loans) {
+                    Money cap = l.vehicleIds().isEmpty() ? common : min(common, left(vehicleLeft, l.vehicleIds(), zero));
+                    Money take = min(lateLoans.getOrDefault(l.loanId(), zero), cap);
+                    if (take.isPositive()) {
+                        lateLoans.merge(l.loanId(), take.negate(), Money::plus);
+                        add(funded, in.loanFundId(), take, BASIS_LATE, l.loanId());
+                        common = common.minus(take);
+                        consume(vehicleLeft, l.vehicleIds(), take, zero);
+                    }
+                }
+                for (ProvisionTarget p : in.provisions()) {
+                    Set<Long> vehicles = p.vehicleId() == null ? Set.of() : Set.of(p.vehicleId());
+                    Money cap = vehicles.isEmpty() ? common : min(common, left(vehicleLeft, vehicles, zero));
+                    Money take = min(late.getOrDefault(p.fundId(), zero), cap);
+                    if (take.isPositive()) {
+                        late.merge(p.fundId(), take.negate(), Money::plus);
+                        add(funded, p.fundId(), take, BASIS_LATE);
+                        common = common.minus(take);
+                        consume(vehicleLeft, vehicles, take, zero);
+                    }
+                }
             }
-            String basis = p.rule().basis() == null ? BASIS_DUES : "fund.basis." + p.rule().basis().name();
-            common = fill(funded, backlog, p.fundId(), basis, common, zero);
         }
 
         List<Funding> fundings = new ArrayList<>();
@@ -297,6 +391,8 @@ public final class FundAllocator {
                 total = total.plus(e.getValue());
             }
         }
+        late.forEach((k, v) -> backlog.merge(k, v, Money::plus));
+        lateLoans.forEach((k, v) -> loanBacklog.merge(k, v, Money::plus));
         Map<Long, Money> after = positives(backlog);
         Map<Long, Money> loansAfter = positives(loanBacklog);
         if (in.loanFundId() != null && !loansAfter.isEmpty()) {
@@ -308,6 +404,69 @@ public final class FundAllocator {
         }
         return new Result(collected, List.copyOf(dues), List.copyOf(fundings), total, collected.minus(total),
                 after, loansAfter, List.copyOf(splits));
+    }
+
+    /** Un dû du jour au pot commun : l'enveloppe, l'emprunt (GL Emprunts) et la base de ce qu'il paie. */
+    private record Share(long fundId, Long loanId, String basis, Money owed) {
+    }
+
+    /**
+     * Partage {@code available} entre les dûs : chacun son dû si tout est couvert ; sinon au prorata de son dû
+     * (arrondi à l'unité inférieure), les unités restantes données une à une dans l'ordre de la liste. La somme
+     * donnée est exactement min(available, Σ dûs).
+     */
+    static List<Money> prorata(List<Share> shares, Money available, Money zero) {
+        long total = 0;
+        for (Share s : shares) {
+            total += Math.max(0, s.owed().minor());
+        }
+        List<Money> result = new ArrayList<>();
+        long money = Math.max(0, available.minor());
+        if (total <= money) {
+            for (Share s : shares) {
+                result.add(s.owed().isPositive() ? s.owed() : zero);
+            }
+            return result;
+        }
+        long[] given = new long[shares.size()];
+        long sum = 0;
+        for (int i = 0; i < shares.size(); i++) {
+            long owed = Math.max(0, shares.get(i).owed().minor());
+            given[i] = java.math.BigInteger.valueOf(owed).multiply(java.math.BigInteger.valueOf(money))
+                    .divide(java.math.BigInteger.valueOf(total)).longValueExact();
+            sum += given[i];
+        }
+        for (int i = 0; sum < money && i < shares.size(); i = (i + 1) % shares.size()) {
+            if (given[i] < shares.get(i).owed().minor()) {
+                given[i]++;
+                sum++;
+            }
+        }
+        for (long g : given) {
+            result.add(Money.of(g, zero.currency()));
+        }
+        return result;
+    }
+
+    /** Ce que des véhicules ont laissé après leurs propres dûs du jour. */
+    private static Money left(Map<Long, Money> vehicleLeft, Set<Long> vehicles, Money zero) {
+        Money total = zero;
+        for (Long v : vehicles) {
+            total = total.plus(vehicleLeft.getOrDefault(v, zero));
+        }
+        return total;
+    }
+
+    private static void consume(Map<Long, Money> vehicleLeft, Set<Long> vehicles, Money amount, Money zero) {
+        Money rest = amount;
+        for (Long v : new TreeMap<>(vehicleLeft).keySet()) {
+            if (!vehicles.contains(v) || !rest.isPositive()) {
+                continue;
+            }
+            Money take = min(rest, vehicleLeft.get(v));
+            vehicleLeft.merge(v, take.negate(), Money::plus);
+            rest = rest.minus(take);
+        }
     }
 
     private static Map<Long, Money> positives(Map<Long, Money> map) {
@@ -458,7 +617,7 @@ public final class FundAllocator {
      *
      * @param gross              brut du bulletin
      * @param withheld           retenues salariales + ITS
-     * @param shortageAndDebts   manquants et autres dettes récupérées
+     * @param shortageAndDebts   manquants et autres dettes récupérés
      * @param employerCharges    charges patronales du bulletin
      */
     public static List<Regularisation> regularise(long payrollFundId, long taxFundId, Money estimatedPayroll,
