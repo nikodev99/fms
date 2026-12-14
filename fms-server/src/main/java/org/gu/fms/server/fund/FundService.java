@@ -10,6 +10,7 @@ import org.gu.fms.domain.common.ValidationException;
 import org.gu.fms.domain.driver.Driver;
 import org.gu.fms.domain.driver.Driver.DriverStatus;
 import org.gu.fms.domain.employee.Employee;
+import org.gu.fms.domain.finance.SystemCategory;
 import org.gu.fms.domain.finance.TransactionDirection;
 import org.gu.fms.domain.finance.TransactionNature;
 import org.gu.fms.domain.finance.TransactionSource;
@@ -59,7 +60,7 @@ import java.util.*;
  * Envelopes ("GL", ADR SaaS-009, reviewed by ADR SaaS-010 on 12/12/2026, Standard): labels on the real cash. The money
  * stays in Cash, Mobile Money and the banks; what no envelope holds is the owner's (what he can withdraw).
  * <ul>
- *   <li>By default,: Salaries, Taxes and the owner's; one per provision rule (not those that salaries, taxes, loans and
+ *   <li>By default: Salaries, Taxes and the owner's; one per provision rule (not those that salaries, taxes, loans and
  *       the owner's income now cover), one per loan (with {@code advanced_loans}).</li>
  *   <li>What an envelope is <b>owed</b> (dues, {@link FundDueEntity}) is apart from what it <b>receives</b>: only
  *       validated collections fill them, never more than received ({@link FundAllocator}). Each commission and its
@@ -87,9 +88,17 @@ public class FundService implements LedgerListener {
     static final int CATCH_UP_DAYS = 92;
     /** Provision purposes that the computed envelopes now cover: no envelope of their own (ADR SaaS-010). */
     static final Set<AllocationPurpose> COMPUTED_PURPOSES = AllocationPlanRules.COMPUTED_PURPOSES;
-    /** Delivered categories linked by default when Salaries and Taxes are created (V5 names; changeable). */
+    /**
+     * Default GL of the categories, set when the GL is created and only where no GL is chosen (ADR SaaS-012):
+     * salaries and advances → Salaires, payroll charges and taxes → Taxes, instalments → Emprunts; everything else
+     * the owner's. System categories by code, delivered ones by name. The fees withheld at a disbursement stay the
+     * owner's: paid from the loan received, they are never owed to the Emprunts GL.
+     */
+    static final Set<String> PAYROLL_CODES = Set.of(SystemCategory.NET_SALARY.code(), SystemCategory.SALARY_ADVANCE.code());
     static final List<String> PAYROLL_CATEGORIES = List.of("Salaires des mois antérieurs au démarrage");
+    static final Set<String> TAX_CODES = Set.of();
     static final List<String> TAX_CATEGORIES = List.of("Charges sociales et ITS versés", "Impôts et taxes");
+    static final Set<String> LOAN_CODES = Set.of(SystemCategory.LOAN_PRINCIPAL.code(), SystemCategory.LOAN_INTEREST.code(), SystemCategory.LOAN_INSURANCE.code());
 
     private final FundRepository funds;
     private final FundEntryRepository entries;
@@ -115,6 +124,7 @@ public class FundService implements LedgerListener {
     private final SettingsAccess access;
     private final AuditLog audit;
     private final Clock clock;
+    private final FundPolicyService policy;
 
     public FundService(FundRepository funds, FundEntryRepository entries, FundAllocationRepository allocations,
                        FundDueRepository dues, FundRegularisationRepository regularisations,
@@ -124,7 +134,8 @@ public class FundService implements LedgerListener {
                        DriverRepository drivers, EmployeeService employees, PayslipRepository payslips,
                        PayrollContributionRepository contributions, CollectionEntryRepository collections,
                        DailyPointRepository points, VehicleRepository vehicles, Ledger ledger,
-                       OrganizationService organisations, SettingsAccess access, AuditLog audit, Clock clock) {
+                       OrganizationService organisations, SettingsAccess access, AuditLog audit, Clock clock,
+                       FundPolicyService policy) {
         this.funds = funds;
         this.entries = entries;
         this.allocations = allocations;
@@ -149,9 +160,18 @@ public class FundService implements LedgerListener {
         this.access = access;
         this.audit = audit;
         this.clock = clock;
+        this.policy = policy;
     }
 
     // ------------------------------------------------------------------ entitlement
+
+    /**
+     * The collections fund the loans through the Emprunts GL (ADR SaaS-013): true unless the owner switched it off
+     * (Settings › Provisions); off, the GL is inactive — no due, no share, no alert, instalments paid by the owner's.
+     */
+    boolean loansFunded(OrganizationEntity org) {
+        return policy == null || policy.loansFunded(org.getId());
+    }
 
     public boolean enabled() {
         return access.hasFeature(FmsFeatures.FUND_ACCOUNTING);
@@ -237,14 +257,50 @@ public class FundService implements LedgerListener {
             AllocationRule rule = f.getAllocationRuleId() == null ? null : ruleById.get(f.getAllocationRuleId());
             rows.add(new FundViews.FundView(f.getId(), f.getKind(), f.getNumber(), f.getName(), f.isActive(),
                     f.getAllocationRuleId(), rule == null ? null : rule.basis(), rule == null ? null : rule.purpose(),
-                    f.getLoanId(), balance, owedOfMonth.getOrDefault(f.getId(), 0L), m[0], m[1], m[2], m[3], late,
-                    balance < 0, mapped.getOrDefault(f.getId(), List.of())));
+                    balance, owedOfMonth.getOrDefault(f.getId(), 0L), m[0], m[1], m[2], m[3], late,
+                    balance < 0, mapped.getOrDefault(f.getId(), List.of()),
+                    f.getKind() == FundKind.LOAN ? loanParts(org, month) : List.of()));
         }
         rows.sort(Comparator.comparingInt(a -> order(a.kind())));
         long consolidated = consolidated(org);
         return new FundViews.FundsView(enabled, loansEnabled(), month.toString(), FundNumbers.OWNER, consolidated,
                 reserved, consolidated - reserved, backlogTotal, rows, enabled ? plan(org, month) : List.of(),
                 outflowCategories, org.getCurrency());
+    }
+
+    /**
+     * The loans of the Emprunts GL with their own figures of the month: each active loan, and any other that still
+     * holds money or moved this month.
+     */
+    private List<FundViews.FundPart> loanParts(OrganizationEntity org, YearMonth month) {
+        Map<Long, Long> owed = sums(dues.owedByLoanBetween(org.getId(), month.atDay(1), month.atEndOfMonth()));
+        Map<Long, Long> balance = sums(entries.loanBalances(org.getId()));
+        Map<Long, Long> late = loanBacklogMinor(org);
+        Map<Long, long[]> moves = new HashMap<>();
+        for (Object[] row : entries.loanMovements(org.getId(), month.atDay(1), month.atEndOfMonth())) {
+            long[] m = moves.computeIfAbsent(n(row[0]), k -> new long[2]);
+            long amount = n(row[2]);
+            switch (FundEntryKind.valueOf((String) row[1])) {
+                case ALLOCATION -> m[0] += amount;
+                case SPENDING, REVERSAL -> m[1] -= amount;
+                default -> {
+                }
+            }
+        }
+        List<FundViews.FundPart> result = new ArrayList<>();
+        List<LoanEntity> all = new ArrayList<>(loans.findByOrganisationIdOrderByIdDesc(org.getId()));
+        all.sort(Comparator.comparingLong(LoanEntity::getId));
+        for (LoanEntity l : all) {
+            long[] m = moves.getOrDefault(l.getId(), new long[2]);
+            long b = balance.getOrDefault(l.getId(), 0L);
+            long o = owed.getOrDefault(l.getId(), 0L);
+            long k = late.getOrDefault(l.getId(), 0L);
+            if (l.getStatus() == LoanStatus.ACTIVE || b != 0 || o != 0 || m[0] != 0 || m[1] != 0 || k != 0) {
+                result.add(new FundViews.FundPart(l.getId(),
+                        cut("Emprunt " + l.toDomain(org.currencyUnit(), List.of()).label()), o, m[0], m[1], b, k));
+            }
+        }
+        return result;
     }
 
     /** Movements of an envelope over [from, to], newest first. */
@@ -302,7 +358,7 @@ public class FundService implements LedgerListener {
         List<Shortfall> result = new ArrayList<>();
         for (FundEntity f : funds.findByOrganisationIdOrderByIdAsc(org.getId())) {
             long b = balances.getOrDefault(f.getId(), 0L);
-            if (b < 0) {
+            if (b < 0 && f.isActive()) {
                 result.add(new Shortfall(f.getId(), f.getName(), DisplayFormats.money(-b, org.currencyUnit())));
             }
         }
@@ -336,10 +392,15 @@ public class FundService implements LedgerListener {
                 DisplayFormats.money(late, org.currencyUnit()));
     }
 
-    /** Balance of the envelope of a loan, null without one. */
+    /**
+     * What the Emprunts GL holds for a loan (its allocations less its instalments paid); null without the GL, or
+     * when the collections do not fund the loans (the GL is off).
+     */
     public Long loanFundBalance(OrganizationEntity org, long loanId) {
-        return funds.findByOrganisationIdAndLoanId(org.getId(), loanId)
-                .map(f -> balances(org).getOrDefault(f.getId(), 0L)).orElse(null);
+        if (funds.findFirstByOrganisationIdAndKind(org.getId(), FundKind.LOAN).filter(FundEntity::isActive).isEmpty()) {
+            return null;
+        }
+        return sums(entries.loanBalances(org.getId())).getOrDefault(loanId, 0L);
     }
 
     /** Consolidated cash: active accounts included in it. */
@@ -373,15 +434,19 @@ public class FundService implements LedgerListener {
             validated.add(p.getDriverId());
             validatedReceived += p.getReceived();
         }
-        // written: allocations of the day's validated batches
+        // written: allocations of the day's validated batches, per GL and per loan
         Map<Long, Long> allocated = new HashMap<>();
+        Map<Long, Long> allocatedToLoan = new HashMap<>();
         for (FundEntryEntity e : entries.findByOrganisationIdAndKindAndDate(org.getId(), FundEntryKind.ALLOCATION, day)) {
             if (allocations.findById(e.getAllocationId()).map(a -> FundAllocationEntity.DAY.equals(a.getKind()))
                     .orElse(false)) {
                 allocated.merge(e.getFundId(), e.getAmount(), Long::sum);
+                if (e.getLoanId() != null) {
+                    allocatedToLoan.merge(e.getLoanId(), e.getAmount(), Long::sum);
+                }
             }
         }
-        // simulated: collections not validated yet, as if validated now
+        // simulated: collections not validated yet, as if validated now (with today's fixed shares if not given yet)
         Map<Long, DriverEntity> driverById = driverById(org);
         List<FundAllocator.Collection> pending = collectionsOf(org, day, driverById,
                 id -> !validated.contains(id));
@@ -389,35 +454,64 @@ public class FundService implements LedgerListener {
         FundAllocator.Result simulated = null;
         long backlogBefore = 0;
         if (t != null) {
-            Map<Long, Money> backlog = backlog(org);
+            Map<Long, Money> backlog = backlog(org, t.loanFund());
+            Map<Long, Money> loanBacklog = loanBacklog(org);
             if (!allocations.existsByOrganisationIdAndDateAndKindAndFirstOfDayTrue(org.getId(), day,
                     FundAllocationEntity.DAY)) {
                 for (FundAllocator.Due d : fixedDuesSince(org, day, t)) {
-                    backlog.merge(d.fundId(), d.amount(), Money::plus);
+                    if (d.loanId() != null) {
+                        loanBacklog.merge(d.loanId(), d.amount(), Money::plus);
+                    } else {
+                        backlog.merge(d.fundId(), d.amount(), Money::plus);
+                    }
                 }
             }
             for (Money m : backlog.values()) {
                 backlogBefore += m.minor();
             }
-            simulated = FundAllocator.allocate(new FundAllocator.Input(pending, t.payroll(), t.tax(), t.loans(),
-                    t.provisions(), backlog, cur));
+            for (Money m : loanBacklog.values()) {
+                backlogBefore += m.minor();
+            }
+            simulated = FundAllocator.allocate(new FundAllocator.Input(pending, t.payroll(), t.tax(), t.loanFund(),
+                    t.loans(), t.provisions(), backlog, loanBacklog, cur));
         }
+        Map<Long, String> loanLabels = loanLabels(org);
         List<FundViews.DayFund> rows = new ArrayList<>();
         long allocatedTotal = 0;
         long pendingFunded = 0;
         for (FundEntity f : funds.findByOrganisationIdOrderByIdAsc(org.getId())) {
             long a = allocated.getOrDefault(f.getId(), 0L);
             long p = simulated == null ? 0 : simulated.fundedTo(f.getId()).minor();
+            long remaining = simulated == null ? 0
+                    : simulated.backlogAfter().getOrDefault(f.getId(), Money.zero(cur)).minor();
+            List<FundViews.DayPart> parts = new ArrayList<>();
+            if (f.getKind() == FundKind.LOAN) {
+                Set<Long> loanIds = new java.util.TreeSet<>(allocatedToLoan.keySet());
+                if (t != null) {
+                    t.loans().forEach(l -> loanIds.add(l.loanId()));
+                }
+                for (Long loan : loanIds) {
+                    long la = allocatedToLoan.getOrDefault(loan, 0L);
+                    long lp = simulated == null ? 0 : simulated.fundedToLoan(loan).minor();
+                    long lr = simulated == null ? 0
+                            : simulated.loanBacklogAfter().getOrDefault(loan, Money.zero(cur)).minor();
+                    parts.add(new FundViews.DayPart(loan, loanLabels.getOrDefault(loan, "#" + loan), la + lp + lr, la,
+                            lp, lr));
+                }
+            }
             if (f.isActive() || a != 0 || p != 0) {
-                rows.add(new FundViews.DayFund(f.getId(), f.getNumber(), f.getName(), f.getKind(), a, p));
+                rows.add(new FundViews.DayFund(f.getId(), f.getNumber(), f.getName(), f.getKind(), a + p + remaining, a,
+                        p, remaining, parts));
             }
             allocatedTotal += a;
             pendingFunded += p;
         }
         rows.sort(Comparator.comparingInt(x -> order(x.kind())));
         long pendingReceived = simulated == null ? 0 : simulated.collections().minor();
-        rows.add(new FundViews.DayFund(null, FundNumbers.OWNER, "Propriétaire", null, Math.max(0, validatedReceived - allocatedTotal),
-                pendingReceived - pendingFunded));
+        long toOwnerValidated = Math.max(0, validatedReceived - allocatedTotal);
+        long toOwnerPending = pendingReceived - pendingFunded;
+        rows.add(new FundViews.DayFund(null, FundNumbers.OWNER, "Propriétaire", null,
+                toOwnerValidated + toOwnerPending, toOwnerValidated, toOwnerPending, 0, List.of()));
         // drivers: the validated ones with their day, the others with what their collection pays first
         Map<Long, long[]> byDriver = new LinkedHashMap<>();
         if (simulated != null) {
@@ -487,26 +581,33 @@ public class FundService implements LedgerListener {
         List<FundAllocator.ProvisionTarget> provisions = new ArrayList<>();
         long pseudo = -1;
         Map<Long, AllocationRule> pseudoRules = new HashMap<>();
+        Map<Long, Long> scopes = provisionVehicles(org);
         for (AllocationRule r : ruleById(org).values()) {
             if (r.active() && !COMPUTED_PURPOSES.contains(r.purpose()) && r.purpose() != AllocationPurpose.OWNER_INCOME) {
-                provisions.add(new FundAllocator.ProvisionTarget(pseudo, r));
+                provisions.add(new FundAllocator.ProvisionTarget(pseudo, r, scopes.get(r.id())));
                 pseudoRules.put(pseudo, r);
                 pseudo--;
             }
         }
-        for (Long amount : monthInstalments(org, month).values()) {
-            loansOfMonth += amount;
+        // a provision of one vehicle: on that vehicle's collections of the month
+        Map<Long, Long> collectedByVehicle = new HashMap<>();
+        for (Object[] row : collections.byDriverAndVehicle(org.getId(), month.atDay(1), month.atEndOfMonth())) {
+            collectedByVehicle.merge(n(row[1]), n(row[2]), Long::sum);
         }
+        // loans: the month's instalments, by daily share
+        List<FundAllocator.LoanDue> instalmentsDue = loansEnabled() && loansFunded(org) ? loanDues(org, month)
+                : List.of();
         int inService = vehiclesInService(org);
         List<CompanyTax> taxes = companyTaxes.active(org);
         for (LocalDate d = month.atDay(1); !d.isAfter(month.atEndOfMonth()); d = d.plusDays(1)) {
-            List<FundAllocator.Due> fixed = FundAllocator.fixedDues(new FundAllocator.FixedInput(d, 1, 2,
-                    payees(org, d, driverById, contribs, Set.of()), taxes, List.of(), provisions, inService, cur));
+            List<FundAllocator.Due> fixed = FundAllocator.fixedDues(new FundAllocator.FixedInput(d, 1, 2, 3L,
+                    payees(org, d, driverById, contribs, Set.of()), taxes, instalmentsDue, provisions, inService, cur));
             for (FundAllocator.Due due : fixed) {
                 switch (due.basis()) {
                     case FundAllocator.BASIS_FIXED_SALARY -> payroll[0] += due.amount().minor();
                     case FundAllocator.BASIS_EMPLOYER_FIXED -> tax[0] += due.amount().minor();
                     case FundAllocator.BASIS_COMPANY_TAX -> tax[2] += due.amount().minor();
+                    case FundAllocator.BASIS_LOAN -> loansOfMonth += due.amount().minor();
                     default -> provisionFixed.merge(due.fundId(), due.amount().minor(), Long::sum);
                 }
             }
@@ -521,8 +622,16 @@ public class FundService implements LedgerListener {
             AllocationRule r = pseudoRules.get(p.fundId());
             long amount = provisionFixed.getOrDefault(p.fundId(), 0L);
             if (r.basis() != null && r.basis().isPercentage() && r.rate() != null) {
-                long base = r.basis() == AllocationBasis.COLLECTIONS_PERCENT
-                        ? collected : net;
+                boolean gross = r.basis() == AllocationBasis.COLLECTIONS_PERCENT;
+                long base = gross ? collected : net;
+                if (p.vehicleId() != null) {
+                    // estimate: the vehicle's collections, after the fleet's share of commissions and charges
+                    long own = collectedByVehicle.getOrDefault(p.vehicleId(), 0L);
+                    base = gross || collected == 0 ? own : java.math.BigDecimal.valueOf(own)
+                            .multiply(java.math.BigDecimal.valueOf(net))
+                            .divide(java.math.BigDecimal.valueOf(collected), 0, java.math.RoundingMode.HALF_UP)
+                            .longValueExact();
+                }
                 amount += Money.of(base, cur).percent(r.rate().value(), java.math.RoundingMode.HALF_UP).minor();
             }
             lines.add(new FundViews.PlanLine("PROVISION", r.name(), amount,
@@ -607,9 +716,6 @@ public class FundService implements LedgerListener {
                 .orElseThrow(() -> ValidationException.of(FieldError.of("categoryId", "fund.category.unknown")));
         checkCoverable(c);
         FundEntity fund = fundId == null ? null : fund(org, fundId);
-        if (fund != null && fund.getKind() == FundKind.LOAN) {
-            throw ValidationException.of(FieldError.of("fundId", "fund.categories.loan"));
-        }
         Long before = c.getFundId();
         Long after = fund == null ? null : fund.getId();
         if (before == null ? after != null : !before.equals(after)) {
@@ -622,9 +728,6 @@ public class FundService implements LedgerListener {
     }
 
     private void cover(OrganizationEntity org, FundEntity fund, List<Long> categoryIds) {
-        if (fund.getKind() == FundKind.LOAN) {
-            throw ValidationException.of(FieldError.of("categoryIds", "fund.categories.loan"));
-        }
         Set<Long> wanted = new HashSet<>(categoryIds == null ? List.of() : categoryIds);
         List<String> before = new ArrayList<>();
         List<String> after = new ArrayList<>();
@@ -686,15 +789,18 @@ public class FundService implements LedgerListener {
             saveDue(org, d, d.label() == null ? null : d.label(), allocation.getId(), now, dueDay(d, day));
         }
         dues.flush();
-        FundAllocator.Result r = FundAllocator.allocate(new FundAllocator.Input(list, t.payroll(), t.tax(), t.loans(),
-                t.provisions(), backlog(org), org.currencyUnit()));
+        FundAllocator.Result r = FundAllocator.allocate(new FundAllocator.Input(list, t.payroll(), t.tax(),
+                t.loanFund(), t.loans(), t.provisions(), backlog(org, t.loanFund()), loanBacklog(org),
+                org.currencyUnit()));
         for (FundAllocator.Due d : r.dues()) {
             saveDue(org, d, null, allocation.getId(), now, day);
         }
         String label = "Point du " + day;
+        Map<Long, String> loanLabels = loanLabels(org);
         for (FundAllocator.Funding f : r.fundings()) {
+            String text = f.loanId() == null ? label : label + " — " + loanLabels.get(f.loanId());
             entries.save(new FundEntryEntity(org.getId(), f.fundId(), day, FundEntryKind.ALLOCATION, f.amount().minor(),
-                    allocation.getId(), null, null, null, f.basis(), label, ledger.user(), now));
+                    allocation.getId(), null, null, null, f.basis(), text, ledger.user(), now).forLoan(f.loanId()));
         }
         dues.flush();
         entries.flush();
@@ -713,10 +819,12 @@ public class FundService implements LedgerListener {
         }
         sync(org);
         Map<Long, AllocationRule> ruleById = ruleById(org);
+        Map<Long, Long> scopes = provisionVehicles(org);
         List<FundAllocator.Due> owed = new ArrayList<>();
         for (FundEntity f : funds.findByOrganisationIdOrderByIdAsc(org.getId())) {
             AllocationRule r = f.getAllocationRuleId() == null ? null : ruleById.get(f.getAllocationRuleId());
-            if (f.isActive() && r != null) {
+            Long scope = r == null ? null : scopes.get(f.getAllocationRuleId());
+            if (f.isActive() && r != null && (scope == null || scope == vehicleId)) {
                 Money amount = FundAllocator.perKm(r, km, org.currencyUnit());
                 if (amount.isPositive()) {
                     owed.add(new FundAllocator.Due(f.getId(), amount, "fund.basis.PER_KM", null, null,
@@ -863,9 +971,21 @@ public class FundService implements LedgerListener {
         if (fund == null) {
             return;
         }
+        Long loan = fund.getKind() == FundKind.LOAN ? loanOfTransaction(org, t) : null;
         entries.saveAndFlush(new FundEntryEntity(org.getId(), fund.getId(), t.getDate(), FundEntryKind.SPENDING,
                 -t.getAmount(), null, t.getId(), null, null, null, t.getLabel() == null ? "Sortie" : t.getLabel(),
-                ledger.user(), clock.instant()));
+                ledger.user(), clock.instant()).forLoan(loan));
+    }
+
+    /** The loan an outflow belongs to: an instalment's, or a disbursement's (its fees); null otherwise. */
+    private Long loanOfTransaction(OrganizationEntity org, FinancialTransactionEntity t) {
+        if (t.getSource() == TransactionSource.LOAN) {
+            return loanOf(org, t.getSourceId());
+        }
+        if (t.getSource() == TransactionSource.LOAN_DISBURSEMENT) {
+            return t.getSourceId();
+        }
+        return null;
     }
 
     @Override
@@ -874,34 +994,21 @@ public class FundService implements LedgerListener {
                 .ifPresent(spent -> entries.saveAndFlush(new FundEntryEntity(org.getId(), spent.getFundId(),
                         reversal.getDate(), FundEntryKind.REVERSAL, -spent.getAmount(), null, reversal.getId(),
                         spent.getId(), null, null, "Contre-passation — " + spent.getLabel(), ledger.user(),
-                        clock.instant())));
+                        clock.instant()).forLoan(spent.getLoanId())));
     }
 
-    /** An envelope chosen by the user: active; a loan's only for an instalment of that loan (and back). */
+    /** A GL chosen by the user for an outflow: active (any outflow may be paid by any GL, ADR SaaS-012). */
     private void checkChoice(OrganizationEntity org, FundEntity fund, FinancialTransactionEntity t) {
         if (!fund.isActive()) {
             throw ValidationException.of(FieldError.of("fundId", "fund.inactive", fund.getName()));
         }
-        Long loanOfInstalment = t.getSource() == TransactionSource.LOAN ? loanOf(org, t.getSourceId()) : null;
-        if (fund.getKind() == FundKind.LOAN && !fund.getLoanId().equals(loanOfInstalment)) {
-            throw ValidationException.of(FieldError.of("fundId", "fund.loanOnlyForItsInstalments", fund.getName()));
-        }
-        if (loanOfInstalment != null && fund.getKind() != FundKind.LOAN) {
-            throw ValidationException.of(FieldError.of("fundId", "fund.instalmentFromLoanOrOwner"));
-        }
     }
 
-    /** Salaries and advances: Salaries; an instalment: its loan's; else the category's; null = the owner's. */
+    /**
+     * The GL of the outflow's category (Settings › Categories: salaries and advances → Salaires, instalments →
+     * Emprunts… by default, ADR SaaS-012); null = the owner's.
+     */
     private FundEntity defaultFund(OrganizationEntity org, FinancialTransactionEntity t) {
-        TransactionSource source = t.getSource();
-        if (source == TransactionSource.PAYROLL || source == TransactionSource.ADVANCE) {
-            return funds.findFirstByOrganisationIdAndKind(org.getId(), FundKind.PAYROLL).orElse(null);
-        }
-        if (source == TransactionSource.LOAN) {
-            Long loan = loanOf(org, t.getSourceId());
-            return loan == null ? null : funds.findByOrganisationIdAndLoanId(org.getId(), loan)
-                    .filter(FundEntity::isActive).orElse(null);
-        }
         if (t.getCategoryId() == null) {
             return null;
         }
@@ -917,21 +1024,12 @@ public class FundService implements LedgerListener {
                 .map(LoanInstalmentEntity::getLoanId).orElse(null);
     }
 
-    /** The envelope of a loan, created if needed; null without the features. */
-    public Long loanFundId(OrganizationEntity org, long loanId) {
-        if (!loansEnabled()) {
-            return null;
-        }
-        sync(org);
-        return funds.findByOrganisationIdAndLoanId(org.getId(), loanId).map(FundEntity::getId).orElse(null);
-    }
-
     // ------------------------------------------------------------------ envelopes follow the rules and the loans
 
     /**
-     * Creates the missing envelopes: Salaries and Taxes (with their delivered categories, if not linked yet), one per
-     * provision rule that no computed envelope covers, one per active loan (with {@code advanced_loans}); names and
-     * states follow their rule or loan. Never deletes one.
+     * Creates the missing GLs: Salaires and Taxes, Emprunts (one for every loan, with {@code advanced_loans}), one per
+     * provision rule that no computed GL covers; each default GL takes its default categories where none is chosen
+     * ({@link #PAYROLL_CODES}…). Names and states of the provision GLs follow their rule. Never deletes one.
      */
     @Transactional
     public void sync(OrganizationEntity org) {
@@ -940,29 +1038,34 @@ public class FundService implements LedgerListener {
         Set<String> taken = new HashSet<>();
         existing.forEach(f -> taken.add(f.getNumber()));
         Map<Long, FundEntity> byRule = new HashMap<>();
-        Map<Long, FundEntity> byLoan = new HashMap<>();
-        boolean payroll = false;
-        boolean tax = false;
+        Set<FundKind> kinds = new HashSet<>();
         for (FundEntity f : existing) {
-            if (f.getKind() == FundKind.PAYROLL) {
-                payroll = true;
-            } else if (f.getKind() == FundKind.TAX) {
-                tax = true;
-            } else if (f.getAllocationRuleId() != null) {
+            kinds.add(f.getKind());
+            if (f.getAllocationRuleId() != null) {
                 byRule.put(f.getAllocationRuleId(), f);
-            } else if (f.getLoanId() != null) {
-                byLoan.put(f.getLoanId(), f);
             }
         }
-        if (!payroll) {
+        if (!kinds.contains(FundKind.PAYROLL)) {
             FundEntity f = funds.saveAndFlush(new FundEntity(org.getId(), FundKind.PAYROLL,
-                    FundNumbers.next(FundKind.PAYROLL, taken), "Salaires", null, null, true, now));
-            linkDelivered(org, f, PAYROLL_CATEGORIES);
+                    FundNumbers.next(FundKind.PAYROLL, taken), "Salaires", null, true, now));
+            linkDefaults(org, f, PAYROLL_CODES, PAYROLL_CATEGORIES);
         }
-        if (!tax) {
+        if (!kinds.contains(FundKind.TAX)) {
             FundEntity f = funds.saveAndFlush(new FundEntity(org.getId(), FundKind.TAX,
-                    FundNumbers.next(FundKind.TAX, taken), "Taxes", null, null, true, now));
-            linkDelivered(org, f, TAX_CATEGORIES);
+                    FundNumbers.next(FundKind.TAX, taken), "Taxes", null, true, now));
+            linkDefaults(org, f, TAX_CODES, TAX_CATEGORIES);
+        }
+        boolean loansFunded = loansFunded(org);
+        if (!kinds.contains(FundKind.LOAN) && loansEnabled()) {
+            FundEntity f = funds.saveAndFlush(new FundEntity(org.getId(), FundKind.LOAN,
+                    FundNumbers.next(FundKind.LOAN, taken), "Emprunts", null, loansFunded, now));
+            linkDefaults(org, f, LOAN_CODES, List.of());
+        }
+        // the Emprunts GL is on only while the collections fund the loans (Settings › Provisions)
+        for (FundEntity f : existing) {
+            if (f.getKind() == FundKind.LOAN && f.follow(f.getName(), loansFunded, now)) {
+                funds.saveAndFlush(f);
+            }
         }
         for (AllocationRuleEntity r : rules.findByOrganisationIdOrderByNameAsc(org.getId())) {
             AllocationRule rule = r.toDomain(org.currencyUnit());
@@ -973,32 +1076,19 @@ public class FundService implements LedgerListener {
             if (f == null && !computed) {
                 String number = FundNumbers.next(FundKind.PROVISION, taken);
                 taken.add(number);
-                funds.saveAndFlush(new FundEntity(org.getId(), FundKind.PROVISION, number, name, r.getId(), null,
+                funds.saveAndFlush(new FundEntity(org.getId(), FundKind.PROVISION, number, name, r.getId(),
                         rule.active(), now));
             } else if (f != null && f.follow(name, rule.active() && !computed, now)) {
                 funds.saveAndFlush(f);
             }
         }
-        if (loansEnabled()) {
-            for (LoanEntity l : loans.findByOrganisationIdOrderByIdDesc(org.getId())) {
-                boolean active = l.getStatus() == LoanStatus.ACTIVE;
-                FundEntity f = byLoan.get(l.getId());
-                String name = cut("Emprunt — " + l.toDomain(org.currencyUnit(), List.of()).label());
-                if (f == null && active) {
-                    String number = FundNumbers.next(FundKind.LOAN, taken);
-                    taken.add(number);
-                    funds.saveAndFlush(new FundEntity(org.getId(), FundKind.LOAN, number, name, null, l.getId(), true,
-                            now));
-                } else if (f != null && f.follow(name, active, now)) {
-                    funds.saveAndFlush(f);
-                }
-            }
-        }
     }
 
-    private void linkDelivered(OrganizationEntity org, FundEntity fund, List<String> names) {
+    /** Links a default GL to its categories (system ones by code, delivered ones by name) where none is chosen. */
+    private void linkDefaults(OrganizationEntity org, FundEntity fund, Set<String> codes, List<String> names) {
         for (TransactionCategoryEntity c : categories.findByOrganisationIdOrderByDirectionAscSystemDescNameAsc(org.getId())) {
-            if (c.getFundId() == null && names.contains(c.getName()) && c.getDirection() == TransactionDirection.OUTFLOW) {
+            boolean match = c.getCode() != null ? codes.contains(c.getCode()) : names.contains(c.getName());
+            if (c.getFundId() == null && match && c.getDirection() == TransactionDirection.OUTFLOW) {
                 c.setFundId(fund.getId());
                 categories.saveAndFlush(c);
             }
@@ -1007,21 +1097,22 @@ public class FundService implements LedgerListener {
 
     // ------------------------------------------------------------------ share-out helpers
 
-    /** Envelopes a share-out needs; null if Salaries or Taxes do not exist (feature never used). */
-    record Targets(long payroll, long tax, List<FundAllocator.LoanTarget> loans,
+    /**
+     * GLs a share-out needs; null if Salaires or Taxes do not exist (feature never used). {@code loanFund}: the
+     * Emprunts GL (null without it, then no loan is owed anything); {@code loans}: its active loans with their
+     * vehicles.
+     */
+    record Targets(long payroll, long tax, Long loanFund, List<FundAllocator.LoanTarget> loans,
                    List<FundAllocator.ProvisionTarget> provisions) {
     }
 
     private Targets targets(OrganizationEntity org, LocalDate day, boolean required) {
         Long payroll = null;
         Long tax = null;
-        List<FundAllocator.LoanTarget> loanTargets = new ArrayList<>();
+        Long loanFund = null;
         List<FundAllocator.ProvisionTarget> provisions = new ArrayList<>();
         Map<Long, AllocationRule> ruleById = ruleById(org);
-        Map<Long, Set<Long>> vehiclesOfLoan = new HashMap<>();
-        for (LoanVehicleEntity lv : loanVehicles.findByOrganisationId(org.getId())) {
-            vehiclesOfLoan.computeIfAbsent(lv.getLoanId(), k -> new HashSet<>()).add(lv.getVehicleId());
-        }
+        Map<Long, Long> scopes = provisionVehicles(org);
         for (FundEntity f : funds.findByOrganisationIdOrderByIdAsc(org.getId())) {
             if (!f.isActive()) {
                 continue;
@@ -1029,12 +1120,12 @@ public class FundService implements LedgerListener {
             switch (f.getKind()) {
                 case PAYROLL -> payroll = f.getId();
                 case TAX -> tax = f.getId();
-                case LOAN -> loanTargets.add(new FundAllocator.LoanTarget(f.getId(),
-                        Set.copyOf(vehiclesOfLoan.getOrDefault(f.getLoanId(), Set.of()))));
+                case LOAN -> loanFund = f.getId();
                 case PROVISION -> {
                     AllocationRule r = ruleById.get(f.getAllocationRuleId());
                     if (r != null) {
-                        provisions.add(new FundAllocator.ProvisionTarget(f.getId(), r));
+                        provisions.add(new FundAllocator.ProvisionTarget(f.getId(), r,
+                                scopes.get(f.getAllocationRuleId())));
                     }
                 }
             }
@@ -1045,7 +1136,21 @@ public class FundService implements LedgerListener {
             }
             return null;
         }
-        return new Targets(payroll, tax, loanTargets, provisions);
+        List<FundAllocator.LoanTarget> loanTargets = new ArrayList<>();
+        if (loanFund != null) {
+            Map<Long, Set<Long>> vehiclesOfLoan = new HashMap<>();
+            for (LoanVehicleEntity lv : loanVehicles.findByOrganisationId(org.getId())) {
+                vehiclesOfLoan.computeIfAbsent(lv.getLoanId(), k -> new HashSet<>()).add(lv.getVehicleId());
+            }
+            List<LoanEntity> active = new ArrayList<>(loans.findByOrganisationIdOrderByIdDesc(org.getId()));
+            active.removeIf(l -> l.getStatus() != LoanStatus.ACTIVE);
+            active.sort((x, y) -> Long.compare(x.getId(), y.getId()));
+            for (LoanEntity l : active) {
+                loanTargets.add(new FundAllocator.LoanTarget(l.getId(),
+                        Set.copyOf(vehiclesOfLoan.getOrDefault(l.getId(), Set.of()))));
+            }
+        }
+        return new Targets(payroll, tax, loanFund, loanTargets, provisions);
     }
 
     /**
@@ -1065,36 +1170,101 @@ public class FundService implements LedgerListener {
         int inService = vehiclesInService(org);
         List<FundAllocator.ProvisionTarget> fixedProvisions = t.provisions().stream()
                 .filter(p -> p.rule().basis() != null && !p.rule().basis().isPercentage()).toList();
-        Map<Long, Long> loanFundByLoan = new HashMap<>();
-        for (FundEntity f : funds.findByOrganisationIdOrderByIdAsc(org.getId())) {
-            if (f.isActive() && f.getKind() == FundKind.LOAN) {
-                loanFundByLoan.put(f.getLoanId(), f.getId());
-            }
-        }
+        Map<Long, String> loanLabels = loanLabels(org);
         List<FundAllocator.Due> result = new ArrayList<>();
-        YearMonth monthOfInstalments = null;
+        YearMonth monthOfDues = null;
         List<FundAllocator.LoanDue> loanDues = List.of();
         Set<String> settled = Set.of();
         for (LocalDate d = from; !d.isAfter(day); d = d.plusDays(1)) {
             YearMonth m = YearMonth.from(d);
-            if (!m.equals(monthOfInstalments)) {
-                monthOfInstalments = m;
-                List<FundAllocator.LoanDue> list = new ArrayList<>();
-                monthInstalments(org, m).forEach((loan, total) -> {
-                    Long fund = loanFundByLoan.get(loan);
-                    if (fund != null) {
-                        list.add(new FundAllocator.LoanDue(fund, Money.of(total, cur)));
-                    }
-                });
-                loanDues = list;
+            if (!m.equals(monthOfDues)) {
+                monthOfDues = m;
                 settled = settled(org, m);
+                loanDues = t.loanFund() == null ? List.of() : loanDues(org, m);
             }
             for (FundAllocator.Due due : FundAllocator.fixedDues(new FundAllocator.FixedInput(d, t.payroll(), t.tax(),
-                    payees(org, d, driverById, contribs, settled), taxes, loanDues, fixedProvisions, inService, cur))) {
+                    t.loanFund(), payees(org, d, driverById, contribs, settled), taxes, loanDues, fixedProvisions,
+                    inService, cur))) {
+                String label = due.loanId() != null ? loanLabels.get(due.loanId()) : due.label();
                 result.add(new FundAllocator.Due(due.fundId(), due.amount(), due.basis(), due.driverId(),
-                        due.employeeId(), d + (due.label() == null ? "" : " " + due.label())));
+                        due.employeeId(), due.loanId(), d + (label == null ? "" : " " + label)));
             }
         }
+        return result;
+    }
+
+    /**
+     * The loans owed in a month (decision of 12/12/2026): an active loan is owed only in a month where one of its
+     * instalments falls, the total of that month's instalments, by daily share.
+     */
+    private List<FundAllocator.LoanDue> loanDues(OrganizationEntity org, YearMonth month) {
+        List<FundAllocator.LoanDue> result = new ArrayList<>();
+        monthInstalments(org, month).forEach((loan, total) ->
+                result.add(new FundAllocator.LoanDue(loan, Money.of(total, org.currencyUnit()))));
+        result.sort((x, y) -> Long.compare(x.loanId(), y.loanId()));
+        return result;
+    }
+
+    /** Instalments of the active loans falling in a month: loan id → total. */
+    private Map<Long, Long> monthInstalments(OrganizationEntity org, YearMonth month) {
+        Map<Long, Long> result = new HashMap<>();
+        Set<Long> active = new HashSet<>();
+        for (LoanEntity l : loans.findByOrganisationIdOrderByIdDesc(org.getId())) {
+            if (l.getStatus() == LoanStatus.ACTIVE) {
+                active.add(l.getId());
+            }
+        }
+        for (LoanInstalmentEntity i : instalments.findByOrganisationIdOrderByLoanIdAscSeqAsc(org.getId())) {
+            if (active.contains(i.getLoanId()) && YearMonth.from(i.getDueDate()).equals(month)) {
+                result.merge(i.getLoanId(), i.getTotal(), Long::sum);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Provisions for one vehicle only (rule id → vehicle id), with the Premium {@code vehicle_provisions} feature;
+     * without it every provision is the whole fleet's (ADR SaaS-013).
+     */
+    private Map<Long, Long> provisionVehicles(OrganizationEntity org) {
+        Map<Long, Long> result = new HashMap<>();
+        if (!access.hasFeature(FmsFeatures.VEHICLE_PROVISIONS)) {
+            return result;
+        }
+        for (AllocationRuleEntity r : rules.findByOrganisationIdOrderByNameAsc(org.getId())) {
+            if (r.getVehicleId() != null) {
+                result.put(r.getId(), r.getVehicleId());
+            }
+        }
+        return result;
+    }
+
+    /** Short label of every loan of the organisation. */
+    private Map<Long, String> loanLabels(OrganizationEntity org) {
+        Map<Long, String> result = new HashMap<>();
+        for (LoanEntity l : loans.findByOrganisationIdOrderByIdDesc(org.getId())) {
+            result.put(l.getId(), cut("Emprunt " + l.toDomain(org.currencyUnit(), List.of()).label()));
+        }
+        return result;
+    }
+
+    /** Owed and not received yet, per loan of the Emprunts GL (positive only). */
+    private Map<Long, Long> loanBacklogMinor(OrganizationEntity org) {
+        Map<Long, Long> owed = sums(dues.owedByLoan(org.getId()));
+        Map<Long, Long> got = sums(dues.receivedByLoan(org.getId()));
+        Map<Long, Long> result = new HashMap<>();
+        owed.forEach((loan, amount) -> {
+            long late = amount - got.getOrDefault(loan, 0L);
+            if (late > 0) {
+                result.put(loan, late);
+            }
+        });
+        return result;
+    }
+
+    private Map<Long, Money> loanBacklog(OrganizationEntity org) {
+        Map<Long, Money> result = new HashMap<>();
+        loanBacklogMinor(org).forEach((loan, amount) -> result.put(loan, Money.of(amount, org.currencyUnit())));
         return result;
     }
 
@@ -1175,30 +1345,43 @@ public class FundService implements LedgerListener {
         return result;
     }
 
-    /** Owed and not received yet, per envelope (positive only). */
-    private Map<Long, Money> backlog(OrganizationEntity org) {
+    /** Owed and not received yet, per GL except Emprunts (owed loan by loan: {@link #loanBacklog}). */
+    private Map<Long, Money> backlog(OrganizationEntity org, Long loanFund) {
         Map<Long, Money> result = new HashMap<>();
-        backlogMinor(org).forEach((fund, amount) -> result.put(fund, Money.of(amount, org.currencyUnit())));
+        backlogMinor(org).forEach((fund, amount) -> {
+            if (!fund.equals(loanFund)) {
+                result.put(fund, Money.of(amount, org.currencyUnit()));
+            }
+        });
         return result;
     }
 
+    /** Owed and not received yet, per GL (positive only); the Emprunts GL: the sum of its loans'. */
     private Map<Long, Long> backlogMinor(OrganizationEntity org) {
         Map<Long, Long> owed = sums(dues.owed(org.getId()));
         Map<Long, Long> got = sums(dues.received(org.getId()));
+        Long loanFund = funds.findFirstByOrganisationIdAndKind(org.getId(), FundKind.LOAN).map(FundEntity::getId)
+                .orElse(null);
         Map<Long, Long> result = new HashMap<>();
         owed.forEach((fund, amount) -> {
             long late = amount - got.getOrDefault(fund, 0L);
-            if (late > 0) {
+            if (late > 0 && !fund.equals(loanFund)) {
                 result.put(fund, late);
             }
         });
+        if (loanFund != null) {
+            long loansLate = loanBacklogMinor(org).values().stream().mapToLong(Long::longValue).sum();
+            if (loansLate > 0) {
+                result.put(loanFund, loansLate);
+            }
+        }
         return result;
     }
 
     private void saveDue(OrganizationEntity org, FundAllocator.Due d, String label, long allocationId, Instant now,
                          LocalDate day) {
         dues.save(new FundDueEntity(org.getId(), d.fundId(), day, FundDueEntity.SHARE, d.amount().minor(), d.basis(),
-                allocationId, null, d.driverId(), d.employeeId(), label, ledger.user(), now));
+                allocationId, null, d.driverId(), d.employeeId(), label, ledger.user(), now).forLoan(d.loanId()));
     }
 
     // ------------------------------------------------------------------ helpers
@@ -1227,23 +1410,6 @@ public class FundService implements LedgerListener {
     private int vehiclesInService(OrganizationEntity org) {
         return (int) vehicles.findByOrganisationIdOrderByRegistrationAsc(org.getId()).stream()
                 .filter(FundService::inService).count();
-    }
-
-    /** Instalments of the loans due in a month: loan id → total. */
-    private Map<Long, Long> monthInstalments(OrganizationEntity org, YearMonth month) {
-        Map<Long, Long> result = new HashMap<>();
-        Set<Long> active = new HashSet<>();
-        for (LoanEntity l : loans.findByOrganisationIdOrderByIdDesc(org.getId())) {
-            if (l.getStatus() == LoanStatus.ACTIVE) {
-                active.add(l.getId());
-            }
-        }
-        for (LoanInstalmentEntity i : instalments.findByOrganisationIdOrderByLoanIdAscSeqAsc(org.getId())) {
-            if (active.contains(i.getLoanId()) && YearMonth.from(i.getDueDate()).equals(month)) {
-                result.merge(i.getLoanId(), i.getTotal(), Long::sum);
-            }
-        }
-        return result;
     }
 
     private String payeeName(OrganizationEntity org, long payslipId) {

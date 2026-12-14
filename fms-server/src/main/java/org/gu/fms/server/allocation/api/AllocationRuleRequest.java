@@ -8,9 +8,10 @@ import java.math.BigDecimal;
 
 /**
  * Body of POST /api/allocation-rules and PUT /api/allocation-rules/{id}. Rate for a percentage basis, amount (minor
- * units) otherwise; the other one is cleared by the domain.
+ * units) otherwise; the other one is cleared by the domain. {@code vehicleId}: a provision for that vehicle only
+ * (Premium {@code vehicle_provisions}); null: the whole fleet.
  */
 public record AllocationRuleRequest(Long version, String name, AllocationPurpose purpose, AllocationBasis basis,
-                                    BigDecimal rate, Long amount, Boolean active, String method)
+                                    BigDecimal rate, Long amount, Boolean active, String method, Long vehicleId)
         implements VersionedRequest {
 }

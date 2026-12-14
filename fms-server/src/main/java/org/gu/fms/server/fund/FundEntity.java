@@ -13,7 +13,7 @@ import org.gu.fms.domain.fund.FundKind;
 
 import java.time.Instant;
 
-/** A fund (GL): an envelope earmarked on the real cash (ADR SaaS-009). Kind, link and number never change. */
+/** A fund (GL): an envelope earmarked on the real cash (ADR SaaS-009). Kind, link and number never change; one PAYROLL, one TAX and one LOAN (all the loans, ADR SaaS-012) per organisation. */
 @Entity
 @Table(name = "fund")
 public class FundEntity {
@@ -32,7 +32,7 @@ public class FundEntity {
     @Column(nullable = false, length = 10, updatable = false)
     private FundKind kind;
 
-    /** GL number, 5 digits (ADR SaaS-011, {@link org.gu.fms.domain.fund.FundNumbers}). */
+    /** GL number, 5 digits (ADR SaaS-011, {@link com.globalunderscore.fms.domain.fund.FundNumbers}). */
     @Column(nullable = false, length = 5, updatable = false)
     private String number;
 
@@ -42,8 +42,6 @@ public class FundEntity {
     @Column(name = "allocation_rule_id", updatable = false)
     private Long allocationRuleId;
 
-    @Column(name = "loan_id", updatable = false)
-    private Long loanId;
 
     @Column(nullable = false)
     private boolean active;
@@ -58,13 +56,12 @@ public class FundEntity {
     }
 
     public FundEntity(long organisationId, FundKind kind, String number, String name, Long allocationRuleId,
-                      Long loanId, boolean active, Instant now) {
+                      boolean active, Instant now) {
         this.organisationId = organisationId;
         this.kind = kind;
         this.number = number;
         this.name = name;
         this.allocationRuleId = allocationRuleId;
-        this.loanId = loanId;
         this.active = active;
         this.createdAt = now;
         this.updatedAt = now;
@@ -95,7 +92,6 @@ public class FundEntity {
 
     public Long getAllocationRuleId() { return allocationRuleId; }
 
-    public Long getLoanId() { return loanId; }
 
     public boolean isActive() { return active; }
 }

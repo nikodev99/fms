@@ -30,7 +30,11 @@ public enum SettingsSection implements EditArea {
     /** Contributions, ITS, payroll recoveries. */
     PAYROLL(Role.OWNER, Role.ACCOUNTANT),
     /** Provision rules. */
-    PROVISIONS(Role.OWNER, Role.ACCOUNTANT);
+    PROVISIONS(Role.OWNER, Role.ACCOUNTANT),
+    /** How the envelopes are filled: whether the loans are funded by the collections (ADR SaaS-013, owner). */
+    FUNDS(Role.OWNER),
+    /** Assumptions of the Premium planning scenarios (ADR SaaS-013). */
+    PLANNING(Role.OWNER, Role.ACCOUNTANT);
 
     private final Set<Role> editors;
 

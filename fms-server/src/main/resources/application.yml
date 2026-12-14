@@ -144,7 +144,8 @@ gu:
           rank: 30
           features: [scheduled_salary_payments, multi_level_payment_approval, custom_document_templates,
                      bulk_document_generation, scheduled_reports, api_access, webhook_access, multi_branch,
-                     advanced_forecasting]
+                     advanced_forecasting, vehicle_economics, fleet_simulation, financing_analysis,
+                     vehicle_provisions]
           limits:
             - { key: active_vehicles, max: 100 }
             - { key: users, max: 15 }

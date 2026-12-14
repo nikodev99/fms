@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class EmployeePayrollTest {
+public class EmployeePayrollTest {
 
     private static final CurrencyUnit XAF = CurrencyUnit.XAF;
     private static final YearMonth NOV = YearMonth.of(2026, 11);
@@ -27,7 +27,7 @@ class EmployeePayrollTest {
         return Money.of(v, XAF);
     }
 
-    static Employee employee(long salary, boolean cnss, boolean its, LocalDate hire) {
+    public static Employee employee(long salary, boolean cnss, boolean its, LocalDate hire) {
         return new Employee(1L, 0, "NGOUABI", "Claire", "Gérante", null, 7L, hire, null, EmployeeStatus.ACTIVE,
                 xaf(salary), cnss, null, its, MaritalStatus.SINGLE, 0, null);
     }

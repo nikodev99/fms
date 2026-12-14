@@ -46,12 +46,31 @@ public final class FmsFeatures {
     /** Simple cash forecast: "will I have enough money next month?" (Standard; the advanced one is Premium). */
     public static final String CASH_FORECAST = "cash_forecast";
 
+    /** Advanced forecasts and cash projections over months, three scenarios (Premium, ADR SaaS-013). */
+    public static final String ADVANCED_FORECASTING = "advanced_forecasting";
+
+    /**
+     * Economics of each vehicle: daily break-even, return on investment, when it has repaid its purchase price,
+     * replacement signals (Premium).
+     */
+    public static final String VEHICLE_ECONOMICS = "vehicle_economics";
+
+    /** Fleet expansion simulation: new vehicles and their financing, month by month (Premium). */
+    public static final String FLEET_SIMULATION = "fleet_simulation";
+
+    /** Advanced financing analysis: financing options compared on their true cost and their weight (Premium). */
+    public static final String FINANCING_ANALYSIS = "financing_analysis";
+
+    /** A provision for one vehicle only, owed and paid by that vehicle's collections (Premium). */
+    public static final String VEHICLE_PROVISIONS = "vehicle_provisions";
+
     /**
      * Features the web reads from the access view (GET /api/settings/access): locked fields and pages carry the
      * plans that unlock them.
      */
     public static final List<String> SETTINGS = List.of(REPAIR_THRESHOLD, ADVANCED_PROVISIONS, FUND_ACCOUNTING,
-            ADVANCED_LOANS, VEHICLE_PROFITABILITY, DRIVER_COMPARISON, PERIOD_COMPARISON, CASH_FORECAST);
+            ADVANCED_LOANS, VEHICLE_PROFITABILITY, DRIVER_COMPARISON, PERIOD_COMPARISON, CASH_FORECAST,
+            ADVANCED_FORECASTING, VEHICLE_ECONOMICS, FLEET_SIMULATION, FINANCING_ANALYSIS, VEHICLE_PROVISIONS);
 
     private FmsFeatures() {
     }

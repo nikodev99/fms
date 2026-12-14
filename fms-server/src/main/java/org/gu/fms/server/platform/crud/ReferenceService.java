@@ -69,6 +69,13 @@ public abstract class ReferenceService<D, E extends TenantEntity<D>, R extends V
     protected void check(OrganizationEntity org, D value, D before, List<FieldError> errors) {
     }
 
+    /**
+     * Fields of the request kept on the entity only (not in the domain value shared with the desktop); checked and
+     * set here, after {@link #authorize}. Nothing by default.
+     */
+    protected void applyExtra(E entity, R request, OrganizationEntity org) {
+    }
+
     /** Plan features needed by this change (e.g. an advanced provision basis). Throws {@code feature_not_entitled}. */
     protected void authorize(D value, D before) {
     }
@@ -111,6 +118,7 @@ public abstract class ReferenceService<D, E extends TenantEntity<D>, R extends V
         Instant now = ctx.clock().instant();
         E entity = newEntity(org.getId(), now);
         entity.apply(value, now);
+        applyExtra(entity, request, org);
         entity = saveAndFlush(entity, value);
 
         V view = view(entity, org);
@@ -137,6 +145,7 @@ public abstract class ReferenceService<D, E extends TenantEntity<D>, R extends V
         authorize(value, before);
 
         entity.apply(value, ctx.clock().instant());
+        applyExtra(entity, request, org);
         entity = saveAndFlush(entity, value);
 
         V after = view(entity, org);

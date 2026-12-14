@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 400 000 − 4 % CNSS = 384 000 ; × 80 % × 12 = 3 686 400 → 3 686 000 ;
  * 1 200 + 88 500 + 300 000 + 37 200 = 426 900 / an → 35 575 / mois.
  */
-class PayrollCalculatorTest {
+public class PayrollCalculatorTest {
 
     private static final CurrencyUnit XAF = CurrencyUnit.XAF;
     private static final YearMonth NOV = YearMonth.of(2026, 11);
@@ -33,7 +33,7 @@ class PayrollCalculatorTest {
         return Money.of(v, XAF);
     }
 
-    static List<PayrollContribution> cnss() {
+    public static List<PayrollContribution> cnss() {
         return List.of(
                 line("CNSS_PENSION_EMPLOYEE", ContributionGroup.CNSS, ContributionPayer.EMPLOYEE, "4", 1_200_000, true),
                 line("CNSS_PENSION_EMPLOYER", ContributionGroup.CNSS, ContributionPayer.EMPLOYER, "8", 1_200_000, true),

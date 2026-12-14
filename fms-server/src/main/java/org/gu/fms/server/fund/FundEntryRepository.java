@@ -20,6 +20,18 @@ public interface FundEntryRepository extends JpaRepository<FundEntryEntity, Long
             + " where organisation_id = :org group by fund_id")
     List<Object[]> balances(@Param("org") long organisationId);
 
+    /** Balance per loan inside the Emprunts GL: [loan id, sum] (transfers to the GL itself carry no loan). */
+    @Query(nativeQuery = true, value = "select loan_id, cast(sum(amount) as bigint) from fund_entry"
+            + " where organisation_id = :org and loan_id is not null group by loan_id")
+    List<Object[]> loanBalances(@Param("org") long organisationId);
+
+    /** Movements of [from, to] per loan and kind: [loan id, kind, sum]. */
+    @Query(nativeQuery = true, value = "select loan_id, kind, cast(sum(amount) as bigint) from fund_entry"
+            + " where organisation_id = :org and loan_id is not null and entry_date between :from and :to"
+            + " group by loan_id, kind")
+    List<Object[]> loanMovements(@Param("org") long organisationId, @Param("from") LocalDate from,
+                                 @Param("to") LocalDate to);
+
     /** Movements of [from, to] per fund and kind: [fund id, kind, sum]. */
     @Query(nativeQuery = true, value = "select fund_id, kind, cast(sum(amount) as bigint) from fund_entry"
             + " where organisation_id = :org and entry_date between :from and :to group by fund_id, kind")

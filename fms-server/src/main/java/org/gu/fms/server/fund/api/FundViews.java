@@ -43,12 +43,21 @@ public final class FundViews {
     /**
      * An envelope with its balance today and its movements of the month: owed (dues created), allocated (received
      * from the collections), spent (outflows paid, reversals deducted), transferred (by the owner, + in, − out),
-     * regularised (payslips: withholdings and surpluses given back); {@code backlog}: owed and not received yet.
+     * regularised (payslips: withholdings and surpluses given back); {@code backlog}: owed and not received yet;
+     * {@code parts}: the loans of the Emprunts GL, each with its own figures (empty for the other GLs).
      */
     public record FundView(long id, FundKind kind, String number, String name, boolean active, Long allocationRuleId,
-                           AllocationBasis basis, AllocationPurpose purpose, Long loanId, long balance, long owed,
+                           AllocationBasis basis, AllocationPurpose purpose, long balance, long owed,
                            long allocated, long spent, long transferred, long regularised, long backlog,
-                           boolean negative, List<Long> categoryIds) {
+                           boolean negative, List<Long> categoryIds, List<FundPart> parts) {
+    }
+
+    /**
+     * A loan inside the Emprunts GL (ADR SaaS-012): owed, allocated and spent this month, its balance (what the GL
+     * holds for it; the owner's transfers to the GL carry no loan) and what is still owed for it.
+     */
+    public record FundPart(long loanId, String label, long owed, long allocated, long spent, long balance,
+                           long backlog) {
     }
 
     /**
@@ -87,8 +96,19 @@ public final class FundViews {
                           List<DayDriver> drivers, long backlogBefore, String currency) {
     }
 
-    /** An envelope of the day; {@code fundId} null = the owner's. */
-    public record DayFund(Long fundId, String number, String name, FundKind kind, long allocated, long pending) {
+    /**
+     * A GL of the day; {@code fundId} null = the owner's. {@code owed}: what the GL needs from the day (the validated
+     * part, plus its dues still not received before the collections waiting: days before, today's fixed share, the
+     * commissions and % of the collections waiting) = {@code allocated + pending + remaining}; {@code remaining}: still
+     * owed once the collections waiting are shared out (carried to the next ones). {@code parts}: the loans of the
+     * Emprunts GL.
+     */
+    public record DayFund(Long fundId, String number, String name, FundKind kind, long owed, long allocated,
+                          long pending, long remaining, List<DayPart> parts) {
+    }
+
+    /** A loan of the Emprunts GL in the day (same figures as {@link DayFund}). */
+    public record DayPart(long loanId, String label, long owed, long allocated, long pending, long remaining) {
     }
 
     /**

@@ -24,6 +24,7 @@ import org.gu.fms.server.org.OrganizationEntity;
 import org.gu.fms.server.org.OrganizationService;
 import org.gu.fms.server.payroll.PayslipEntity;
 import org.gu.fms.server.payroll.PayslipRepository;
+import org.gu.fms.server.platform.crud.Inputs;
 import org.gu.fms.server.report.api.ReportViews;
 import org.gu.fms.server.settings.*;
 import org.gu.fms.server.subscription.FmsFeatures;
@@ -140,7 +141,12 @@ public class ReportService {
                 org.getCurrency());
     }
 
-    /** Per vehicle: [revenue, operating costs, repairs, salaries, financial charges, principal, -]. */
+    /** Per vehicle over the months [from, to]: [revenue, operating costs, repairs, salaries, financial charges,
+     *  principal, -] (also the Premium vehicle economics, ADR SaaS-013). */
+    public Map<Long, long[]> vehicleFigures(OrganizationEntity org, YearMonth from, YearMonth to) {
+        return vehicleFigures(org, from, to, ways(org));
+    }
+
     private Map<Long, long[]> vehicleFigures(OrganizationEntity org, YearMonth from, YearMonth to,
                                              Map<Long, TransactionDirection> ways) {
         Map<Long, long[]> byVehicle = new HashMap<>();
@@ -150,7 +156,7 @@ public class ReportService {
                     TransactionNature.valueOf((String) row[2]), TransactionDirection.valueOf((String) row[3]), vehicle,
                     n(row[5]));
             boolean repair = n(row[4]) == 1;
-            long[] f = byVehicle.computeIfAbsent(vehicle, k -> new long[7]);
+            long[] f = byVehicle.computeIfAbsent(vehicle, _ -> new long[7]);
             boolean inflow = t.categoryDirection(ways) == TransactionDirection.INFLOW;
             long amount = t.categoryAmount(ways);
             switch (t.nature()) {
@@ -178,14 +184,14 @@ public class ReportService {
         }
         Map<Long, Map<Long, Long>> collected = new HashMap<>();
         for (Object[] row : collections.byDriverAndVehicle(org.getId(), from.atDay(1), to.atEndOfMonth())) {
-            collected.computeIfAbsent(n(row[0]), k -> new LinkedHashMap<>()).put(n(row[1]), n(row[2]));
+            collected.computeIfAbsent(n(row[0]), _ -> new LinkedHashMap<>()).put(n(row[1]), n(row[2]));
         }
         VehicleProfitability.salaryShares(cost, collected)
-                .forEach((vehicle, share) -> byVehicle.computeIfAbsent(vehicle, k -> new long[7])[3] += share);
+                .forEach((vehicle, share) -> byVehicle.computeIfAbsent(vehicle, _ -> new long[7])[3] += share);
         return byVehicle;
     }
 
-    private static long profit(long[] f) {
+    public static long profit(long[] f) {
         return f[0] - f[1] - f[2] - f[3] - f[4];
     }
 
@@ -237,7 +243,7 @@ public class ReportService {
         Map<YearMonth, List<TransactionTotal>> totals = new HashMap<>();
         for (Object[] row : transactions.monthlyTotals(org.getId(), first.atDay(1), month.atEndOfMonth())) {
             YearMonth m = YearMonth.from(LocalDate.ofEpochDay(n(row[0])));
-            totals.computeIfAbsent(m, k -> new ArrayList<>()).add(new TransactionTotal(row[1] == null ? null : n(row[1]),
+            totals.computeIfAbsent(m, _ -> new ArrayList<>()).add(new TransactionTotal(row[1] == null ? null : n(row[1]),
                     TransactionNature.valueOf((String) row[2]), TransactionDirection.valueOf((String) row[3]),
                     row[4] == null ? null : n(row[4]), n(row[5])));
         }
@@ -266,7 +272,7 @@ public class ReportService {
                     continue;
                 }
                 String key = t.categoryDirection(ways) + "|" + t.categoryId();
-                lines.computeIfAbsent(key, k -> new long[2])[i] += t.categoryAmount(ways);
+                lines.computeIfAbsent(key, _ -> new long[2])[i] += t.categoryAmount(ways);
             }
         }
         lines.forEach((key, v) -> {
@@ -334,8 +340,49 @@ public class ReportService {
         require(FmsFeatures.CASH_FORECAST);
         OrganizationEntity org = organisations.current();
         LocalDate today = organisations.today(org);
+        ProjectionInputs in = projectionInputs(org, today, 2);
+        MonthInput rest = in.months().get(0);
+        MonthInput next = in.months().get(1);
+        CashForecast.Result r = CashForecast.forecast(in.consolidated(),
+                new CashForecast.Period(rest.month().toString(), rest.planned(), in.rateBp(), rest.salaries(),
+                        rest.loans(), rest.expenses()),
+                new CashForecast.Period(next.month().toString(), next.planned(), in.rateBp(), next.salaries(),
+                        next.loans(), next.expenses()));
+        Long reserved = null;
+        if (funds.enabled()) {
+            reserved = funds.balances(org).values().stream().mapToLong(Long::longValue).sum();
+        }
+        return new ReportViews.ForecastReport(today, in.rateBp(), in.monthlyExpenses(), r, reserved, org.getCurrency());
+    }
+
+    /**
+     * What each month from the current one is expected to bring and cost (the cash forecast's figures; the Premium
+     * projection runs them over more months and through scenarios, ADR SaaS-013).
+     *
+     * @param planned  collections planned by the calendar, open days only (not weighted by the recovery rate)
+     * @param salaries current month: validated and unpaid, plus last month's net if this month is not validated yet;
+     *                 later months: the latest monthly payroll
+     * @param loans    instalments of active loans still due: overdue ones in the current month
+     * @param expenses usual operating outflows (average of the last 3 full months), the current month prorated
+     */
+    public record MonthInput(YearMonth month, long planned, long salaries, long loans, long expenses) {
+    }
+
+    /**
+     * @param consolidated    today's consolidated cash
+     * @param rateBp          recovery rate of the last 90 validated days (10 000 without history)
+     * @param monthlyExpenses usual operating outflows of a full month
+     */
+    public record ProjectionInputs(long consolidated, long rateBp, long monthlyExpenses, List<MonthInput> months) {
+    }
+
+    /** The inputs of {@code count} months from today's (1 ≤ count ≤ 12: the calendar reads at most a year). */
+    public ProjectionInputs projectionInputs(OrganizationEntity org, LocalDate today, int count) {
+        if (count < 1 || count > 12) {
+            throw new IllegalArgumentException("count");
+        }
         YearMonth current = YearMonth.from(today);
-        YearMonth next = current.plusMonths(1);
+        YearMonth last = current.plusMonths(count - 1L);
 
         long consolidated = 0;
         Map<Long, Long> balances = ledger.balances(org);
@@ -353,10 +400,9 @@ public class ReportService {
                 .multiply(java.math.BigDecimal.valueOf(10_000))
                 .divide(java.math.BigDecimal.valueOf(pointExpected), 0, java.math.RoundingMode.HALF_UP).longValueExact();
 
-        // planned collections: today (not validated yet) to the end of next month
-        long plannedRest = 0;
-        long plannedNext = 0;
-        for (CollectionCalendar.DriverRow row : calendar.month(org, today, next.atEndOfMonth()).rows()) {
+        // planned collections: today (not validated yet) to the end of the last month
+        long[] planned = new long[count];
+        for (CollectionCalendar.DriverRow row : calendar.month(org, today, last.atEndOfMonth()).rows()) {
             for (CollectionCalendar.Cell c : row.cells()) {
                 boolean open = c.date().isAfter(today) || c.state() == CalendarState.PENDING
                         || c.state() == CalendarState.NONE;
@@ -364,39 +410,35 @@ public class ReportService {
                     continue;
                 }
                 long due = Math.max(0, c.expected() - (c.date().equals(today) ? c.received() : 0));
-                if (YearMonth.from(c.date()).equals(current)) {
-                    plannedRest += due;
-                } else {
-                    plannedNext += due;
+                int i = (int) current.until(YearMonth.from(c.date()), ChronoUnit.MONTHS);
+                if (i >= 0 && i < count) {
+                    planned[i] += due;
                 }
             }
         }
 
-        // salaries: validated and not paid, then this month's if not validated yet, then next month's
+        // salaries: validated and not paid, then this month's if not validated yet, then the latest payroll
         long validatedUnpaid = payslips.findByOrganisationIdAndStatus(org.getId(), PayslipStatus.VALIDATED).stream()
                 .mapToLong(PayslipEntity::getNetPayable).sum();
         long lastMonthNet = nz(payslips.netOfMonth(org.getId(), current.minusMonths(1).atDay(1)));
         boolean currentValidated = payslips.findByOrganisationIdAndPeriodOrderByIdAsc(org.getId(), current.atDay(1))
                 .stream().anyMatch(p -> p.getStatus() == PayslipStatus.VALIDATED || p.getStatus() == PayslipStatus.PAID);
         long salariesRest = validatedUnpaid + (currentValidated ? 0 : lastMonthNet);
-        long salariesNext = currentValidated ? nz(payslips.netOfMonth(org.getId(), current.atDay(1))) : lastMonthNet;
+        long salariesLater = currentValidated ? nz(payslips.netOfMonth(org.getId(), current.atDay(1))) : lastMonthNet;
 
-        // instalments of active loans: overdue and due to this month, then next month
+        // instalments of active loans: overdue and due this month, then month by month
         Map<Long, Boolean> active = new HashMap<>();
         for (LoanEntity l : loans.findByOrganisationIdOrderByIdDesc(org.getId())) {
             active.put(l.getId(), l.getStatus() == LoanStatus.ACTIVE);
         }
-        long loansRest = 0;
-        long loansNext = 0;
+        long[] loanDue = new long[count];
         for (LoanInstalmentEntity i : instalments.findByOrganisationIdOrderByLoanIdAscSeqAsc(org.getId())) {
             if (!active.getOrDefault(i.getLoanId(), false) || i.getStatus() != InstalmentStatus.DUE) {
                 continue;
             }
-            YearMonth due = YearMonth.from(i.getDueDate());
-            if (!due.isAfter(current)) {
-                loansRest += i.getTotal();
-            } else if (due.equals(next)) {
-                loansNext += i.getTotal();
+            int k = (int) Math.max(0, current.until(YearMonth.from(i.getDueDate()), ChronoUnit.MONTHS));
+            if (k < count) {
+                loanDue[k] += i.getTotal();
             }
         }
 
@@ -419,14 +461,12 @@ public class ReportService {
                 .divide(java.math.BigDecimal.valueOf(current.lengthOfMonth()), 0, java.math.RoundingMode.HALF_UP)
                 .longValueExact();
 
-        CashForecast.Result r = CashForecast.forecast(consolidated,
-                new CashForecast.Period(current.toString(), plannedRest, rateBp, salariesRest, loansRest, expensesRest),
-                new CashForecast.Period(next.toString(), plannedNext, rateBp, salariesNext, loansNext, monthly));
-        Long reserved = null;
-        if (funds.enabled()) {
-            reserved = funds.balances(org).values().stream().mapToLong(Long::longValue).sum();
+        List<MonthInput> months = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            months.add(new MonthInput(current.plusMonths(i), planned[i], i == 0 ? salariesRest : salariesLater,
+                    loanDue[i], i == 0 ? expensesRest : monthly));
         }
-        return new ReportViews.ForecastReport(today, rateBp, monthly, r, reserved, org.getCurrency());
+        return new ProjectionInputs(consolidated, rateBp, monthly, List.copyOf(months));
     }
 
     // ------------------------------------------------------------------ loans
@@ -497,18 +537,11 @@ public class ReportService {
     }
 
     static LocalDate date(String field, String text) {
-        if (text == null || text.isBlank()) {
-            throw ValidationException.of(FieldError.of(field, "validation.required"));
-        }
-        try {
-            return LocalDate.parse(text.trim());
-        } catch (DateTimeParseException e) {
-            throw ValidationException.of(FieldError.of(field, "validation.date"));
-        }
+        return Inputs.date(field, text);
     }
 
     private static Object[] first(List<Object[]> rows) {
-        return rows.isEmpty() ? new Object[] {0L, 0L} : rows.get(0);
+        return rows.isEmpty() ? new Object[] {0L, 0L} : rows.getFirst();
     }
 
     private static long n(Object value) {

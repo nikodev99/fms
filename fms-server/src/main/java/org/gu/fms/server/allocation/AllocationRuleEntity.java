@@ -55,6 +55,11 @@ public class AllocationRuleEntity implements TenantEntity<AllocationRule> {
     @Column(nullable = false, length = 500)
     private String method;
 
+    /** A provision for one vehicle only (Premium, ADR SaaS-013); null: the whole fleet. Kept out of the domain rule
+     *  shared with the desktop, which has no such provision. */
+    @Column(name = "vehicle_id")
+    private Long vehicleId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -95,4 +100,9 @@ public class AllocationRuleEntity implements TenantEntity<AllocationRule> {
     @Override
     public long getVersion() { return version; }
     public String getName() { return name; }
+    public Long getVehicleId() { return vehicleId; }
+
+    public void setVehicleId(Long vehicleId) {
+        this.vehicleId = vehicleId;
+    }
 }

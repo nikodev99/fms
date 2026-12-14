@@ -57,6 +57,10 @@ public class FundEntryEntity {
     @Column(name = "payslip_id", updatable = false)
     private Long payslipId;
 
+    /** The loan of a due or a movement of the Emprunts GL (ADR SaaS-012); null otherwise. */
+    @Column(name = "loan_id", updatable = false)
+    private Long loanId;
+
     @Column(nullable = false, length = 200, updatable = false)
     private String label;
 
@@ -98,6 +102,14 @@ public class FundEntryEntity {
     }
 
     public Long getPayslipId() { return payslipId; }
+
+    public Long getLoanId() { return loanId; }
+
+    /** Attaches the loan, before it is saved (Emprunts GL). */
+    public FundEntryEntity forLoan(Long loan) {
+        this.loanId = loan;
+        return this;
+    }
 
     public Long getAllocationId() { return allocationId; }
 

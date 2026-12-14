@@ -16,6 +16,4 @@ public interface FundRepository extends JpaRepository<FundEntity, Long> {
     Optional<FundEntity> findByIdAndOrganisationId(Long id, Long organisationId);
 
     Optional<FundEntity> findFirstByOrganisationIdAndKind(Long organisationId, FundKind kind);
-
-    Optional<FundEntity> findByOrganisationIdAndLoanId(Long organisationId, Long loanId);
 }

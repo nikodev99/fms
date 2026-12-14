@@ -3,6 +3,7 @@ package org.gu.fms.server.allocation;
 import org.gu.fms.domain.allocation.AllocationRule;
 import org.gu.fms.domain.allocation.AllocationRules;
 import org.gu.fms.domain.common.FieldError;
+import org.gu.fms.domain.common.ValidationException;
 import org.gu.fms.domain.money.CurrencyUnit;
 import org.gu.fms.server.allocation.api.AllocationRuleRequest;
 import org.gu.fms.server.allocation.api.AllocationRuleView;
@@ -13,6 +14,7 @@ import org.gu.fms.server.platform.crud.ReferenceService;
 import org.gu.fms.server.platform.crud.TenantRepository;
 import org.gu.fms.server.settings.SettingsSection;
 import org.gu.fms.server.subscription.FmsFeatures;
+import org.gu.fms.server.vehicle.VehicleRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,10 +33,12 @@ public class AllocationRuleService
         extends ReferenceService<AllocationRule, AllocationRuleEntity, AllocationRuleRequest, AllocationRuleView> {
 
     private final AllocationRuleRepository rules;
+    private final VehicleRepository vehicles;
 
-    public AllocationRuleService(CrudContext ctx, AllocationRuleRepository rules) {
+    public AllocationRuleService(CrudContext ctx, AllocationRuleRepository rules, VehicleRepository vehicles) {
         super(ctx);
         this.rules = rules;
+        this.vehicles = vehicles;
     }
 
     @Override
@@ -117,6 +121,26 @@ public class AllocationRuleService
     protected AllocationRuleView view(AllocationRuleEntity e, OrganizationEntity org) {
         AllocationRule r = e.toDomain(org.currencyUnit());
         return new AllocationRuleView(r.id(), r.version(), r.name(), r.purpose(), r.basis(), Inputs.value(r.rate()),
-                Inputs.minor(r.amount()), r.active(), r.method(), AllocationPlanRules.isAdvanced(r.basis()));
+                Inputs.minor(r.amount()), r.active(), r.method(), AllocationPlanRules.isAdvanced(r.basis()),
+                e.getVehicleId());
+    }
+
+    /**
+     * A provision for one vehicle only (Premium {@code vehicle_provisions}, ADR SaaS-013): a vehicle of the
+     * organisation; setting or changing it needs the feature, clearing it never does.
+     */
+    @Override
+    protected void applyExtra(AllocationRuleEntity entity, AllocationRuleRequest request, OrganizationEntity org) {
+        Long vehicle = request.vehicleId();
+        if (java.util.Objects.equals(vehicle, entity.getVehicleId())) {
+            return;
+        }
+        if (vehicle != null) {
+            ctx.access().requireFeature(FmsFeatures.VEHICLE_PROVISIONS);
+            if (vehicles.findByIdAndOrganisationId(vehicle, org.getId()).isEmpty()) {
+                throw ValidationException.of(FieldError.of("vehicleId", "allocation.vehicle.unknown"));
+            }
+        }
+        entity.setVehicleId(vehicle);
     }
 }

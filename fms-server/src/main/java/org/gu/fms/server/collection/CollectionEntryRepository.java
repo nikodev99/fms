@@ -34,6 +34,14 @@ public interface CollectionEntryRepository extends TenantRepository<CollectionEn
     List<Object[]> receivedByMonth(@Param("org") long organisationId, @Param("from") LocalDate from,
                                    @Param("to") LocalDate to);
 
+    /** Days of [from, to] on which each vehicle brought money in (net of credit notes): [vehicle id, days]. */
+    @Query(nativeQuery = true, value = "select vehicle_id, count(*) from (select vehicle_id, entry_date,"
+            + " sum(case when kind = 'CREDIT_NOTE' then -amount else amount end) as net from collection_entry"
+            + " where organisation_id = :org and vehicle_id is not null and entry_date between :from and :to"
+            + " group by vehicle_id, entry_date) d where net > 0 group by vehicle_id")
+    List<Object[]> activeDaysByVehicle(@Param("org") long organisationId, @Param("from") LocalDate from,
+                                       @Param("to") LocalDate to);
+
     /** Received in [from, to] per driver and vehicle: [driver id, vehicle id, total]. */
     @Query(nativeQuery = true, value = "select driver_id, vehicle_id,"
             + " cast(sum(case when kind = 'CREDIT_NOTE' then -amount else amount end) as bigint) from collection_entry"

@@ -3,6 +3,8 @@ package org.gu.fms.server.settings.api;
 import jakarta.servlet.http.HttpServletRequest;
 import org.gu.fms.domain.common.FieldError;
 import org.gu.fms.domain.common.ValidationException;
+import org.gu.fms.server.planning.PlanningAssumptionsService;
+import org.gu.fms.server.planning.api.PlanningAssumptionsForm;
 import org.gu.fms.server.platform.files.StoredFileEntity;
 import org.gu.fms.server.settings.*;
 import org.springframework.http.CacheControl;
@@ -38,11 +40,14 @@ public class SettingsController {
     private final ItsSettingsService its;
     private final RecoveryPolicyService recoveries;
     private final SecurityPolicyService security;
+    private final FundPolicyService fundPolicy;
+    private final PlanningAssumptionsService planning;
 
     public SettingsController(SettingsAccess access, OperationsSettingsService operations, CompanyService company,
                               RegionalService regional, FleetPreferencesService fleet,
                               CollectionPolicyService collectionPolicy, ItsSettingsService its,
-                              RecoveryPolicyService recoveries, SecurityPolicyService security) {
+                              RecoveryPolicyService recoveries, SecurityPolicyService security,
+                              FundPolicyService fundPolicy, PlanningAssumptionsService planning) {
         this.access = access;
         this.operations = operations;
         this.company = company;
@@ -52,6 +57,8 @@ public class SettingsController {
         this.its = its;
         this.recoveries = recoveries;
         this.security = security;
+        this.fundPolicy = fundPolicy;
+        this.planning = planning;
     }
 
     /** What the current user may change, and the plan features of the gated fields (with the plans that have them). */
@@ -157,6 +164,28 @@ public class SettingsController {
     @PutMapping("/recoveries")
     public RecoveryPolicyForm saveRecoveries(@RequestBody RecoveryPolicyForm form) {
         return recoveries.save(form);
+    }
+
+    /** Whether the collections fund the loans (ADR SaaS-013); only the owner changes it. */
+    @GetMapping("/funds")
+    public FundPolicyForm funds() {
+        return fundPolicy.get();
+    }
+
+    @PutMapping("/funds")
+    public FundPolicyForm saveFunds(@RequestBody FundPolicyForm form) {
+        return fundPolicy.save(form);
+    }
+
+    /** Assumptions of the Premium scenarios (ADR SaaS-013): owner and accountant, advanced_forecasting to change. */
+    @GetMapping("/planning")
+    public PlanningAssumptionsForm planning() {
+        return planning.get();
+    }
+
+    @PutMapping("/planning")
+    public PlanningAssumptionsForm savePlanning(@RequestBody PlanningAssumptionsForm form) {
+        return planning.save(form);
     }
 
     /** Sign-out after inactivity, for every member; only the owner changes it. */
