@@ -1,11 +1,90 @@
 @use "../abstracts" as *;
 
-// Profile (ADR SaaS-008): identity, e-mail and password side by side, then the devices and the activity.
-.fms-profile-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+// Profile (ADR SaaS-008): a header with who he is, then tabs (details, security, activity) of side-by-side cards.
+.fms-profile {
+  @include flex-column;
   gap: 16px;
-  margin-bottom: 16px;
+}
+
+.fms-profile-header {
+  @include surface-card;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 24px 28px;
+  background: linear-gradient(120deg, rgba($brand, 0.1) 0%, rgba($brand, 0.02) 55%, transparent 100%), $surface;
+
+  @include below($bp-medium) {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 20px;
+  }
+}
+
+.fms-profile-avatar.ant-avatar {
+  background: $brand;
+  font-size: 26px;
+  font-weight: 600;
+  flex: none;
+  box-shadow: 0 0 0 4px rgba($brand, 0.15);
+}
+
+.fms-profile-who {
+  @include flex-column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fms-profile-role {
+  margin-inline-end: 0;
+}
+
+.fms-profile-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin-top: 8px;
+
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    opacity: 0.85;
+  }
+}
+
+.fms-profile-tabs {
+  @include surface-card;
+  padding: 4px 20px 20px;
+
+  > .ant-tabs-nav {
+    margin-bottom: 20px;
+  }
+
+  // a phone: the three tabs on one line, the cards closer to the edge
+  @include below($bp-small) {
+    padding: 4px 12px 12px;
+
+    .ant-tabs-tab .anticon {
+      display: none;
+    }
+
+    .ant-tabs-tab + .ant-tabs-tab {
+      margin-left: 20px;
+    }
+
+    .ant-card-head,
+    .ant-card-body {
+      padding-inline: 14px;
+    }
+  }
+}
+
+// two cards side by side, one on a narrow screen
+.fms-profile-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
+  gap: 20px;
   align-items: start;
 
   > * {
@@ -13,13 +92,90 @@
   }
 }
 
-// devices and activity, under the grid
-.fms-panel > .fms-profile-card {
+.fms-profile-card {
+  .ant-card-head {
+    padding-block: 14px;
+  }
+
+  .ant-card-head-title {
+    white-space: normal;
+  }
+}
+
+.fms-profile-card-head {
+  @include flex-column;
+  gap: 2px;
+}
+
+.fms-profile-card-sub {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.fms-profile-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.fms-profile-current {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
   margin-bottom: 16px;
+  border-radius: $radius;
+  background: rgba($brand, 0.06);
+
+  > .anticon {
+    font-size: 18px;
+    color: $brand;
+  }
+}
+
+.fms-profile-devices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.fms-profile-device {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid $line-soft;
 
   &:last-child {
-    margin-bottom: 0;
+    border-bottom: 0;
   }
+}
+
+.fms-profile-device-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(127, 127, 127, 0.1);
+  font-size: 18px;
+  flex: none;
+
+  .fms-profile-device-current & {
+    background: rgba($brand, 0.12);
+    color: $brand;
+  }
+}
+
+.fms-profile-device-text {
+  @include flex-column;
+  flex: 1;
+  min-width: 0;
+}
+
+.fms-profile-device-meta {
+  font-size: 13px;
 }
 
 // Role choice of the invitation: one line of help under each role

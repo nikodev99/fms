@@ -2,7 +2,6 @@ import { Outlet, createRootRoute, createRoute, createRouter, redirect } from "@t
 import { z } from "zod";
 import { AppShell } from "./layout/AppShell";
 import { VehiclesPage } from "../features/vehicles/VehiclesPage";
-import { ComingSoonPage } from "../features/placeholder/ComingSoonPage";
 import { VEHICLE_STATUSES } from "../features/vehicles/types";
 import { DriversPage } from "../features/drivers/DriversPage";
 import { DRIVER_STATUSES } from "../features/drivers/types";
@@ -15,6 +14,11 @@ import { CollectionsPage } from "../features/collections/CollectionsPage";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
 import { PayrollPage } from "../features/payroll/PayrollPage";
 import { LoansPage } from "../features/loans/LoansPage";
+import { FundsPage } from "../features/funds/FundsPage";
+import { ReportsPage } from "../features/reports/ReportsPage";
+import { REPORT_TABS } from "../features/reports/types";
+import { PlanningPage } from "../features/planning/PlanningPage";
+import { PLANNING_TABS } from "../features/planning/types";
 import { DOCUMENT_STATUSES } from "../features/docs/types";
 import { AuthLayout } from "../features/auth/AuthLayout";
 import { LoginPage } from "../features/auth/LoginPage";
@@ -30,9 +34,6 @@ import { ProfilePage } from "../features/profile/ProfilePage";
 import { EmailConfirmPage } from "../features/profile/EmailConfirmPage";
 import { InvitationPage } from "../features/auth/InvitationPage";
 import { getSession, restoreSession, signOutReason } from "../lib/session";
-import {ReportsPage} from "@/features/reports/ReportsPage.tsx";
-import {REPORT_TABS} from "@/features/reports/types.ts";
-import {FundsPage} from "@/features/funds/FundsPage.tsx";
 
 /** Validates search params with zod; invalid values are dropped instead of crashing the page. */
 function searchOf<T extends z.ZodType<object>>(schema: T) {
@@ -104,15 +105,6 @@ const appLayout = createRoute({
     component: AppShell,
     beforeLoad: requireSession,
 });
-
-/** Modules not built yet: same entries as the desktop menu, with a "coming soon" page. */
-/*function comingSoon<P extends string>(path: P, labelKey: string) {
-    return createRoute({
-        getParentRoute: () => appLayout,
-        path,
-        component: () => <ComingSoonPage labelKey={labelKey} />,
-    });
-}*/
 
 /** Filters live in the URL: shareable, kept on reload, typed and validated. */
 const vehiclesRoute = createRoute({
@@ -187,7 +179,7 @@ const dashboardRoute = createRoute({
 const payrollRoute = createRoute({
     getParentRoute: () => appLayout,
     path: "/payroll",
-    validateSearch: searchOf(z.object({ tab: z.enum(["advances"]).optional() })),
+    validateSearch: searchOf(z.object({ tab: z.enum(["advances", "employees"]).optional(), self: z.boolean().optional() })),
     component: PayrollPage,
 });
 
@@ -235,6 +227,14 @@ const reportsRoute = createRoute({
     component: ReportsPage,
 });
 
+const planningRoute = createRoute({
+    getParentRoute: () => appLayout,
+    path: "/planning",
+    beforeLoad: financeReaders,
+    validateSearch: searchOf(z.object({ tab: z.enum(PLANNING_TABS).optional() })),
+    component: PlanningPage,
+});
+
 const profileRoute = createRoute({ getParentRoute: () => appLayout, path: "/profile", component: ProfilePage });
 
 const routeTree = rootRoute.addChildren([
@@ -272,6 +272,7 @@ const routeTree = rootRoute.addChildren([
         loansRoute,
         fundsRoute,
         reportsRoute,
+        planningRoute,
         settingsRoute,
         teamRoute,
         profileRoute,

@@ -16,6 +16,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { setRuleCategories } from "../../funds/api";
 import { useEnvelopes } from "../../funds/CoverSelect";
 import { t } from "@/i18n/t";
+import { useVehicles } from "../../vehicles/api";
 
 const required = t("validation.required");
 const schema = z.object({
@@ -28,6 +29,7 @@ const schema = z.object({
     method: z.string().refine((v) => v.trim().length > 0, required),
     /** Outflow categories this provision pays (its envelope, Standard). */
     categoryIds: z.array(z.number()),
+    vehicleId: z.number().nullable(),
 });
 
 /**
@@ -47,6 +49,9 @@ export function ProvisionsSection() {
     const currency = me?.organisation.currency ?? "XAF";
     const digits = me?.organisation.currencyDigits ?? 0;
     const advanced = useFeature("advanced_provisions");
+    const perVehicle = useFeature("vehicle_provisions");
+    const vehicles = useVehicles({});
+    const registration = (id: number) => vehicles.data?.find((v) => v.id === id)?.registration ?? `#${id}`;
     const client = useQueryClient();
     const { reader, feature: envelopes, funds } = useEnvelopes();
     const coverable = reader && envelopes.entitled;
@@ -85,6 +90,9 @@ export function ProvisionsSection() {
                         </Space>
                     ) },
                 { title: t("allocation.value"), key: "value", width: 170, align: "right", render: (_, r) => valueLabel(r) },
+                { title: t("allocation.vehicle"), dataIndex: "vehicleId", width: 140, onCell: () => ({ className: "fms-nowrap" }), render: (v: number | null) => (
+                        v === null ? <Typography.Text type="secondary">{t("allocation.vehicle.fleet")}</Typography.Text> : <Tag>{registration(v)}</Tag>
+                    ) },
                 ...(coverable ? [{ title: t("allocation.categories"), key: "categories",
                     render: (_: unknown, r: AllocationRuleItem) => {
                         const ids = coveredBy(r.id);
@@ -103,12 +111,12 @@ export function ProvisionsSection() {
             }}
             resolver={zodResolver(schema)}
             emptyValues={() => ({ name: "", purpose: "MAINTENANCE", basis: "COLLECTIONS_PERCENT", rate: null, amount: null,
-                active: true, method: "", categoryIds: [] })}
+                active: true, method: "", categoryIds: [], vehicleId: null })}
             toValues={(r) => ({ name: r.name, purpose: r.purpose, basis: r.basis, rate: r.rate, amount: r.amount,
-                active: r.active, method: r.method, categoryIds: coveredBy(r.id) })}
+                active: r.active, method: r.method, categoryIds: coveredBy(r.id), vehicleId: r.vehicleId })}
             toBody={({ categoryIds: _covered, ...v }) => ({ ...v, rate: isPercentBasis(v.basis) ? v.rate : null,
                 amount: isPercentBasis(v.basis) ? null : v.amount })}
-            fields={["name", "purpose", "basis", "rate", "amount", "active", "method", "categoryIds"]}
+            fields={["name", "purpose", "basis", "rate", "amount", "active", "method", "categoryIds", "vehicleId"]}
             renderForm={({ control, watch }) => {
                 const basis = watch("basis");
                 return (
@@ -153,6 +161,17 @@ export function ProvisionsSection() {
                                 {(f) => <MoneyInput id="amount" value={f.value} onChange={f.onChange} />}
                             </Field>
                         )}
+                        <Field control={control} name="vehicleId" label={t("allocation.vehicle")}
+                               help={t("allocation.vehicle.help")}
+                               extra={!perVehicle.entitled ? <PlanLock feature="vehicle_provisions" /> : null}>
+                            {(f) => (
+                                <Select id="vehicleId" allowClear value={f.value ?? undefined} onChange={(v) => f.onChange(v ?? null)}
+                                        disabled={!perVehicle.entitled && f.value === null} placeholder={t("allocation.vehicle.fleet")}
+                                        showSearch={{optionFilterProp:"label"}} loading={vehicles.isPending}
+                                        options={(vehicles.data ?? []).filter((v) => v.id === f.value || (v.status !== "SOLD" && v.status !== "INACTIVE"))
+                                            .map((v) => ({ value: v.id, label: `${v.registration} · ${v.make} ${v.model}` }))} />
+                            )}
+                        </Field>
                         <Field control={control} name="method" label={t("allocation.method")} help={t("allocation.method.help")} required>
                             {(f) => <Input.TextArea {...f} id="method" rows={2} maxLength={500} />}
                         </Field>
@@ -161,7 +180,7 @@ export function ProvisionsSection() {
                                extra={!envelopes.entitled ? <PlanLock feature="fund_accounting" /> : null}>
                             {(f) => (
                                 <Select id="categoryIds" mode="multiple" value={f.value} onChange={f.onChange} disabled={!coverable}
-                                        showSearch={{optionFilterProp: "label"}} placeholder={t("fund.owner")}
+                                        showSearch={{optionFilterProp:"label"}} placeholder={t("fund.owner")}
                                         options={(funds.data?.categories ?? []).map((c) => ({ value: c.id, label: c.name }))} />
                             )}
                         </Field>

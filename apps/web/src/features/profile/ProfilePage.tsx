@@ -1,12 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Alert, App, Button, Card, Form, Input, Skeleton, Space, Table, Tag, Typography } from "antd";
-import { LaptopOutlined, LogoutOutlined, MobileOutlined } from "@ant-design/icons";
+import { Alert, App, Avatar, Button, Card, Empty, Form, Input, Skeleton, Space, Tabs, Tag, Typography } from "antd";
+import { ClockCircleOutlined, HistoryOutlined, IdcardOutlined, LaptopOutlined, LockOutlined, LogoutOutlined, MailOutlined,
+    MobileOutlined, PhoneOutlined, SafetyCertificateOutlined } from "@ant-design/icons";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useCancelEmailChange, useChangePassword, useProfile, useProfileActivity, useRequestEmailChange, useSessions,
     useSignOutOthers, useSignOutSession, useUpdateProfile, type DeviceSession, type Profile } from "./api";
 import { ActivityTable } from "../team/Activity";
+import { initials } from "@/app/layout/UserMenu";
 import { Link } from "@tanstack/react-router";
 import { updateMe, useSession } from "@/lib/session";
 import { applyServerErrors } from "@/lib/forms";
@@ -20,33 +22,83 @@ function Errors({ list }: { list: string[] }) {
     return <>{list.map((m) => <Alert key={m} type="error" showIcon title={m} style={{ marginBottom: 12 }} />)}</>;
 }
 
-function Section({ title, children, extra }: { title: string; children: ReactNode; extra?: ReactNode }) {
-    return <Card size="small" title={title} extra={extra} className="fms-profile-card">{children}</Card>;
+/** A titled block of the profile: title, one line saying what it is for, then its content. */
+function Section({ title, description, children, extra }:
+                 { title: string; description?: string; children: ReactNode; extra?: ReactNode }) {
+    return (
+        <Card className="fms-profile-card" title={
+               <div className="fms-profile-card-head">
+                   <span>{title}</span>
+                   {description && <Typography.Text type="secondary" className="fms-profile-card-sub">{description}</Typography.Text>}
+               </div>
+           } extra={extra}>
+            {children}
+        </Card>
+    );
 }
 
+type ProfileTab = "account" | "security" | "activity";
+
 /**
- * Profile of the signed-in member (ADR SaaS-008): name and phone, e-mail address (changed once the link sent to the
- * new address is opened), password (the other devices are signed out), the devices signed in, his own activity.
+ * Profile of the signed-in member (ADR SaaS-008): a header with who he is, then three tabs — his details (name,
+ * phone, e-mail address changed once the link sent to the new address is opened), his security (password, the
+ * devices signed in) and his own activity.
  */
 export function ProfilePage() {
     const profile = useProfile();
+    const [tab, setTab] = useState<ProfileTab>("account");
     if (profile.error) {
         return <div className="fms-panel"><Alert type="error" showIcon title={errorMessage(profile.error)} /></div>;
     }
     if (!profile.data) {
-        return <div className="fms-panel"><Skeleton active /></div>;
+        return <div className="fms-panel"><Skeleton avatar active paragraph={{ rows: 6 }} /></div>;
     }
+    const p = profile.data;
     return (
-        <div className="fms-panel">
-            <div className="fms-profile-grid">
-                <IdentityCard profile={profile.data} />
-                <EmailCard profile={profile.data} />
-                <PasswordCard />
+        <div className="fms-profile">
+            <ProfileHeader profile={p} />
+            <Tabs className="fms-profile-tabs" activeKey={tab} onChange={(k) => setTab(k as ProfileTab)} items={[
+                { key: "account", label: <span><IdcardOutlined /> {t("profile.tab.account")}</span>, children: (
+                        <div className="fms-profile-columns">
+                            <IdentityCard profile={p} />
+                            <EmailCard profile={p} />
+                        </div>
+                    ) },
+                { key: "security", label: <span><SafetyCertificateOutlined /> {t("profile.tab.security")}</span>, children: (
+                        <div className="fms-profile-columns">
+                            <PasswordCard />
+                            <DevicesCard />
+                        </div>
+                    ) },
+                { key: "activity", label: <span><HistoryOutlined /> {t("profile.tab.activity")}</span>, children: (
+                        <Section title={t("profile.activity")} description={t("profile.activity.description")}>
+                            <OwnActivity />
+                        </Section>
+                    ) },
+            ]} />
+        </div>
+    );
+}
+
+/** Who he is at a glance: initials, name, role, organisation, contact, salaried, last sign-in. */
+function ProfileHeader({ profile }: { profile: Profile }) {
+    const { me } = useSession();
+    return (
+        <div className="fms-profile-header">
+            <Avatar size={72} className="fms-profile-avatar">{initials(profile.fullName)}</Avatar>
+            <div className="fms-profile-who">
+                <Space size={10} wrap align="center">
+                    <Typography.Title level={3} style={{ margin: 0 }}>{profile.fullName}</Typography.Title>
+                    <Tag color="blue" className="fms-profile-role">{t(`enum.Role.${profile.role}`)}</Tag>
+                    {profile.salaried && <Tag>{t("profile.salaried.tag")}</Tag>}
+                </Space>
+                {me && <Typography.Text type="secondary">{me.organisation.name}</Typography.Text>}
+                <div className="fms-profile-facts">
+                    <span><MailOutlined /> {profile.email}</span>
+                    <span><PhoneOutlined /> {profile.phone ?? t("profile.phone.none")}</span>
+                    {profile.lastLoginAt && <span><ClockCircleOutlined /> {t("profile.lastLogin", formatDateTime(profile.lastLoginAt))}</span>}
+                </div>
             </div>
-            <DevicesCard />
-            <Section title={t("profile.activity")}>
-                <OwnActivity />
-            </Section>
         </div>
     );
 }
@@ -75,7 +127,7 @@ function IdentityCard({ profile }: { profile: Profile }) {
     });
 
     return (
-        <Section title={t("profile.identity")}>
+        <Section title={t("profile.identity")} description={t("profile.identity.description")}>
             <Errors list={errors} />
             <Form layout="vertical" requiredMark={false} onSubmitCapture={(e) => { e.preventDefault(); void submit(); }}>
                 <Form.Item label={t("auth.signup.fullName")} validateStatus={fe.fullName ? "error" : ""} help={fe.fullName?.message}>
@@ -86,13 +138,12 @@ function IdentityCard({ profile }: { profile: Profile }) {
                         <Input {...field} type="tel" inputMode="tel" maxLength={20} autoComplete="tel" />
                     )} />
                 </Form.Item>
-                <Form.Item label={t("user.role")}>
-                    <Typography.Text>{t(`enum.Role.${profile.role}`)}</Typography.Text>
-                </Form.Item>
                 <Form.Item label={t("profile.salaried")}>
                     <SalariedLine profile={profile} />
                 </Form.Item>
-                <Button type="primary" htmlType="submit" loading={isSubmitting} disabled={!isDirty}>{t("common.save")}</Button>
+                <div className="fms-profile-actions">
+                    <Button type="primary" htmlType="submit" loading={isSubmitting} disabled={!isDirty}>{t("common.save")}</Button>
+                </div>
             </Form>
         </Section>
     );
@@ -150,10 +201,14 @@ function EmailCard({ profile }: { profile: Profile }) {
     };
 
     return (
-        <Section title={t("profile.email")}>
-            <Typography.Paragraph>
-                {t("profile.email.current")} <Typography.Text strong>{profile.email}</Typography.Text>
-            </Typography.Paragraph>
+        <Section title={t("profile.email")} description={t("profile.email.description")}>
+            <div className="fms-profile-current">
+                <MailOutlined />
+                <div>
+                    <Typography.Text type="secondary">{t("profile.email.current")}</Typography.Text>
+                    <div><Typography.Text strong>{profile.email}</Typography.Text></div>
+                </div>
+            </div>
             {profile.pendingEmail && (
                 <Alert type="info" showIcon style={{ marginBottom: 12 }} title={t("profile.email.pending", profile.pendingEmail)}
                        action={<Button size="small" loading={cancel.isPending} onClick={() => void doCancel()}>{t("common.cancel")}</Button>} />
@@ -171,7 +226,9 @@ function EmailCard({ profile }: { profile: Profile }) {
                         <Input.Password {...field} autoComplete="current-password" />
                     )} />
                 </Form.Item>
-                <Button type="primary" htmlType="submit" loading={isSubmitting}>{t("profile.email.submit")}</Button>
+                <div className="fms-profile-actions">
+                    <Button type="primary" htmlType="submit" loading={isSubmitting}>{t("profile.email.submit")}</Button>
+                </div>
             </Form>
         </Section>
     );
@@ -205,7 +262,7 @@ function PasswordCard() {
     });
 
     return (
-        <Section title={t("profile.password")}>
+        <Section title={t("profile.password")} description={t("profile.password.description")}>
             <Errors list={errors} />
             <Form layout="vertical" requiredMark={false} onSubmitCapture={(e) => { e.preventDefault(); void submit(); }}>
                 <Form.Item label={t("profile.password.current")} validateStatus={fe.currentPassword ? "error" : ""}
@@ -225,8 +282,10 @@ function PasswordCard() {
                         <Input.Password {...field} autoComplete="new-password" />
                     )} />
                 </Form.Item>
-                <Typography.Paragraph type="secondary">{t("profile.password.othersSignedOut")}</Typography.Paragraph>
-                <Button type="primary" htmlType="submit" loading={isSubmitting}>{t("profile.password.submit")}</Button>
+                <Alert type="info" showIcon icon={<LockOutlined />} style={{ marginBottom: 16 }} title={t("profile.password.othersSignedOut")} />
+                <div className="fms-profile-actions">
+                    <Button type="primary" htmlType="submit" loading={isSubmitting}>{t("profile.password.submit")}</Button>
+                </div>
             </Form>
         </Section>
     );
@@ -266,22 +325,36 @@ function DevicesCard() {
     });
 
     return (
-        <Section title={t("profile.devices")} extra={others > 0 && (
-            <Button size="small" danger icon={<LogoutOutlined />} onClick={askOthers}>{t("profile.devices.signOutOthers")}</Button>
-        )}>
+        <Section title={t("profile.devices")} description={t("profile.devices.description")}>
             {sessions.error && <Alert type="error" showIcon title={errorMessage(sessions.error)} />}
-            <Table<DeviceSession> rowKey="id" size="small" loading={sessions.isPending} dataSource={rows} pagination={false}
-                                  scroll={{ x: 640 }} columns={[
-                { title: t("profile.devices.device"), dataIndex: "device", render: (v: string, s) => (
-                        <Space>{/Android|iPhone|iPad|mobile/i.test(v) ? <MobileOutlined /> : <LaptopOutlined />}{v}{s.current && <Tag color="blue">{t("profile.devices.current")}</Tag>}</Space>
-                    ) },
-                { title: t("activity.ip"), dataIndex: "ipAddress", render: (v: string | null) => v ?? "—" },
-                { title: t("profile.devices.signedInAt"), dataIndex: "signedInAt", className: "fms-nowrap", render: (v: string) => formatDateTime(v) },
-                { title: t("profile.devices.lastActivity"), dataIndex: "lastActivityAt", className: "fms-nowrap",
-                    render: (v: string | null) => formatDateTime(v) },
-                { title: "", key: "a", align: "right", render: (_, s) => (s.current ? null
-                        : <Button size="small" onClick={() => askOne(s)}>{t("profile.devices.signOut")}</Button>) },
-            ]} />
+            {sessions.isPending ? <Skeleton active /> : rows.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} /> : (
+                <ul className="fms-profile-devices">
+                    {rows.map((s) => (
+                        <li key={s.id} className={s.current ? "fms-profile-device fms-profile-device-current" : "fms-profile-device"}>
+              <span className="fms-profile-device-icon" aria-hidden>
+                {/Android|iPhone|iPad|mobile/i.test(s.device) ? <MobileOutlined /> : <LaptopOutlined />}
+              </span>
+                            <div className="fms-profile-device-text">
+                                <Space size={8} wrap>
+                                    <Typography.Text strong>{s.device}</Typography.Text>
+                                    {s.current && <Tag color="green">{t("profile.devices.current")}</Tag>}
+                                </Space>
+                                <Typography.Text type="secondary" className="fms-profile-device-meta">
+                                    {[s.ipAddress, t("profile.devices.since", formatDateTime(s.signedInAt)),
+                                        s.lastActivityAt ? t("profile.devices.seen", formatDateTime(s.lastActivityAt)) : null]
+                                        .filter(Boolean).join(" · ")}
+                                </Typography.Text>
+                            </div>
+                            {!s.current && <Button size="small" onClick={() => askOne(s)}>{t("profile.devices.signOut")}</Button>}
+                        </li>
+                    ))}
+                </ul>
+            )}
+            {others > 0 && (
+                <div className="fms-profile-actions">
+                    <Button danger icon={<LogoutOutlined />} onClick={askOthers}>{t("profile.devices.signOutOthers")}</Button>
+                </div>
+            )}
         </Section>
     );
 }

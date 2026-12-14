@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Alert, App, Button, Form, Skeleton, Typography } from "antd";
 import { useForm, type DefaultValues, type FieldValues, type Resolver, type UseFormReturn } from "react-hook-form";
-import { useSaveSettingsForm, useSettingsForm, type FormName, type SettingsSection } from "./api.ts";
+import { useSaveSettingsForm, useSettingsForm, type FormName, type SettingsSection } from "./api";
 import { ReadOnlyNotice, useSectionAccess } from "./access";
-import { ApiError } from "@/lib/api.ts";
-import { applyServerErrors } from "@/lib/forms.ts";
-import { errorMessage } from "@/lib/errors.ts";
-import { t } from "@/i18n/t.ts";
+import { ApiError } from "@/lib/api";
+import { applyServerErrors } from "@/lib/forms";
+import { errorMessage } from "@/lib/errors";
+import { t } from "@/i18n/t";
 
 interface Options<F extends { version: number }, V extends FieldValues> {
     name: FormName;
@@ -19,6 +19,8 @@ interface Options<F extends { version: number }, V extends FieldValues> {
     /** Field names of the form, for the server's field errors. */
     fields: readonly string[];
     savedKey: string;
+    /** After a successful save (e.g. refresh what depends on these settings). */
+    onSaved?: () => void;
 }
 
 /**
@@ -49,6 +51,7 @@ export function useSettingsSection<F extends { version: number }, V extends Fiel
         try {
             await save.mutateAsync(o.toBody(values, query.data));
             void message.success(t(o.savedKey));
+            o.onSaved?.();
         } catch (error) {
             if (error instanceof ApiError && error.code === "stale_data") {
                 setStale(true);

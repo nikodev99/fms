@@ -12,11 +12,14 @@ export type SettingsSection =
     | "TRANSACTION_CATEGORIES"
     | "PAYROLL"
     | "PROVISIONS"
-    | "SECURITY";
+    | "SECURITY"
+    | "FUNDS"
+    | "PLANNING";
 
 /** Feature keys of gu-subscription gated by Settings (server FmsFeatures). */
 export type SettingsFeature = "repair_threshold" | "advanced_provisions" | "fund_accounting" | "advanced_loans"
-    | "vehicle_profitability" | "driver_comparison" | "period_comparison" | "cash_forecast";
+    | "vehicle_profitability" | "driver_comparison" | "period_comparison" | "cash_forecast"
+    | "advanced_forecasting" | "vehicle_economics" | "fleet_simulation" | "financing_analysis" | "vehicle_provisions";
 
 /**
  * Server ModuleArea: FLEET (owner, fleet manager), CASH (owner, cashier), TREASURY (+ accountant), TREASURY_CONTROL
@@ -111,6 +114,26 @@ export interface RecoveryPolicyForm {
     debtCap: number | null;
 }
 
+/**
+ * Whether the collections fund the loans through the Emprunts GL (server FundPolicyForm, ADR SaaS-013): on by
+ * default; off, the GL is switched off (no due, no share, no alert) and the instalments are paid by the owner's.
+ */
+export interface FundPolicyForm {
+    version: number;
+    loansFunded: boolean;
+}
+
+/** Scenario assumptions in percent (100 = as observed), 0 to 300 (ADR SaaS-013). */
+export interface PlanningAssumptionsForm {
+    version: number;
+    prudentCollections: number;
+    prudentCosts: number;
+    baseCollections: number;
+    baseCosts: number;
+    optimisticCollections: number;
+    optimisticCosts: number;
+}
+
 /** Inactivity sign-out, set by the owner for every member (server SecurityPolicyForm). */
 export interface SecurityPolicyForm {
     version: number;
@@ -127,7 +150,9 @@ export type FormName =
     | "collection-policy"
     | "its"
     | "recoveries"
-    | "security";
+    | "security"
+    | "funds"
+    | "planning";
 
 export const settingsKeys = {
     access: ["settings", "access"] as const,
@@ -278,6 +303,8 @@ export interface AllocationRuleItem {
     active: boolean;
     method: string;
     advanced: boolean;
+    /** A provision for that vehicle only (Premium vehicle_provisions); null: the whole fleet. */
+    vehicleId: number | null;
 }
 
 export function useIncompleteItsScales() {

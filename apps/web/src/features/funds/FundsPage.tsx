@@ -5,7 +5,7 @@ import { Alert, App, Button, DatePicker, Drawer, Empty, Form, Input, Modal, Resu
 import { LockOutlined, SwapOutlined, WarningOutlined } from "@ant-design/icons";
 import { Link } from "@tanstack/react-router";
 import { useFundEntries, useFundsStatus, useFundGaps, useFunds, useFundTransfer } from "./api";
-import type { Fund, FundEntry, FundsOverview, GapLine, PlanLine } from "./types";
+import type { Fund, FundEntry, FundPart, FundsOverview, GapLine, PlanLine } from "./types";
 import { glLabel } from "./CoverSelect";
 import { Kpi, Kpis } from "@/components/finance/Kpi";
 import { Amount } from "@/components/finance/Amount";
@@ -169,6 +169,10 @@ function FundsContent({ frozen, frozenOn }: { frozen: boolean; frozenOn: string 
                 <Table<Row> rowKey="key" size="middle" columns={columns} dataSource={data ? rowsOf(data) : []}
                             loading={funds.isPending || funds.isFetching} pagination={false}
                             rowClassName={(r) => (r.fund === null ? "fms-row-total" : "")}
+                            expandable={{
+                                rowExpandable: (r) => (r.fund?.parts.length ?? 0) > 0,
+                                expandedRowRender: (r) => <LoanParts parts={r.fund?.parts ?? []} currency={currency} />,
+                            }}
                             onRow={(r) => ({ onClick: () => r.fund && setEntriesOf(r), style: { cursor: r.fund ? "pointer" : undefined } })}
                             locale={{ emptyText: <Empty description={t("fund.empty")} /> }} />
             )}
@@ -254,10 +258,12 @@ function TransferModal({ open, preset, data, onClose }: {
         setLabel("");
         setError(null);
     }
-    const options = [
-        { value: OWNER, label: `${glLabel(data.ownerNumber, t("fund.owner"))} · ${formatMoney(data.owner, data.currency)}` },
-        ...data.funds.filter((f) => f.active).map((f) => ({ value: f.id, label: `${glLabel(f.number, f.name)} · ${formatMoney(f.balance, data.currency)}` })),
-    ];
+    const owner = { value: OWNER, label: `${glLabel(data.ownerNumber, t("fund.owner"))} · ${formatMoney(data.owner, data.currency)}` };
+    const option = (f: Fund) => ({ value: f.id, label: `${glLabel(f.number, f.name)} · ${formatMoney(f.balance, data.currency)}` });
+    // to: an active GL; from: also a GL switched off that still holds money (e.g. Emprunts when the loans are no longer
+    // funded by the collections)
+    const options = [owner, ...data.funds.filter((f) => f.active).map(option)];
+    const fromOptions = [owner, ...data.funds.filter((f) => f.active || f.balance !== 0).map(option)];
     const id = (v: number | null) => (v === OWNER ? null : v);
 
     const submit = async () => {
@@ -279,7 +285,7 @@ function TransferModal({ open, preset, data, onClose }: {
             {error && <Alert type="error" showIcon style={{ marginBottom: 12 }} title={error} />}
             <Form layout="vertical">
                 <Form.Item label={t("fund.transfer.from")}>
-                    <Select value={from} onChange={setFrom} options={options} />
+                    <Select value={from} onChange={setFrom} options={fromOptions} />
                 </Form.Item>
                 <Form.Item label={t("fund.transfer.to")}>
                     <Select value={to ?? undefined} onChange={setTo} options={options.filter((o) => o.value !== from)}
@@ -293,6 +299,26 @@ function TransferModal({ open, preset, data, onClose }: {
                 </Form.Item>
             </Form>
         </Modal>
+    );
+}
+
+/** The loans of the Emprunts GL (ADR SaaS-012): each keeps its own figures inside the single GL. */
+function LoanParts({ parts, currency }: { parts: FundPart[]; currency: string }) {
+    const money = (v: number) => formatMoney(v, currency);
+    return (
+        <Table<FundPart> rowKey="loanId" size="small" pagination={false} dataSource={parts}
+                         columns={[
+                             { title: t("fund.day.loan"), dataIndex: "label" },
+                             { title: t("fund.owed"), key: "owed", align: "right", onCell: nowrap, render: (_, p) => money(p.owed) },
+                             { title: t("fund.allocated"), key: "allocated", align: "right", onCell: nowrap,
+                                 render: (_, p) => <Amount value={p.allocated} currency={currency} signed /> },
+                             { title: t("fund.spent"), key: "spent", align: "right", onCell: nowrap,
+                                 render: (_, p) => <Amount value={-p.spent} currency={currency} signed /> },
+                             { title: t("fund.balance"), key: "balance", align: "right", onCell: nowrap,
+                                 render: (_, p) => <Typography.Text strong type={p.balance < 0 ? "danger" : undefined}>{money(p.balance)}</Typography.Text> },
+                             { title: t("fund.backlog"), key: "backlog", align: "right", onCell: nowrap,
+                                 render: (_, p) => (p.backlog > 0 ? <Typography.Text type="warning">{money(p.backlog)}</Typography.Text> : "—") },
+                         ]} />
     );
 }
 
@@ -339,25 +365,25 @@ function GapsTab({ month, currency }: { month: string; currency: string }) {
             <Typography.Paragraph type="secondary">{t("fund.gaps.intro")}</Typography.Paragraph>
             {gaps.error ? <Alert type="error" showIcon title={errorMessage(gaps.error)} /> : (
                 <Table<GapLine> rowKey="id" size="middle" loading={gaps.isPending} dataSource={gaps.data ?? []}
-                                pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 760 }}
-                                locale={{ emptyText: <Empty description={t("fund.gaps.empty")} /> }}
-                                rowClassName={(g) => (g.cancelled ? "fms-row-muted" : "")}
-                                columns={[
-                                    { title: t("fund.gaps.period"), dataIndex: "period", width: 100, render: (p: string) => dayjs(`${p}-01`).format("MMM YYYY") },
-                                    { title: t("payroll.payee"), dataIndex: "payeeName" },
-                                    { title: t("fund.name"), dataIndex: "fundName" },
-                                    { title: t("fund.gaps.estimated"), key: "estimated", align: "right", onCell: nowrap, render: (_, g) => money(g.estimated) },
-                                    { title: t("fund.gaps.actual"), key: "actual", align: "right", onCell: nowrap, render: (_, g) => money(g.actual) },
-                                    { title: t("fund.gaps.gap"), key: "gap", align: "right", onCell: nowrap, render: (_, g) => (
-                                            <Space size={4}>
-                                                {g.gap === 0 ? money(0) : `${g.gap > 0 ? "+" : "−"}${money(Math.abs(g.gap))}`}
-                                                {g.gap !== 0 && !g.cancelled && <Tag>{t(g.gap > 0 ? "fund.gaps.owedAgain" : "fund.gaps.released")}</Tag>}
-                                                {g.cancelled && <Tag>{t("fund.gaps.cancelled")}</Tag>}
-                                            </Space>
-                                        ) },
-                                    { title: t("fund.gaps.withheld"), key: "withheld", align: "right", onCell: nowrap, responsive: ["lg"],
-                                        render: (_, g) => (g.withheld !== 0 ? money(g.withheld) : "—") },
-                                ]} />
+                    pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 760 }}
+                    locale={{ emptyText: <Empty description={t("fund.gaps.empty")} /> }}
+                    rowClassName={(g) => (g.cancelled ? "fms-row-muted" : "")}
+                    columns={[
+                        { title: t("fund.gaps.period"), dataIndex: "period", width: 100, render: (p: string) => dayjs(`${p}-01`).format("MMM YYYY") },
+                        { title: t("payroll.payee"), dataIndex: "payeeName" },
+                        { title: t("fund.name"), dataIndex: "fundName" },
+                        { title: t("fund.gaps.estimated"), key: "estimated", align: "right", onCell: nowrap, render: (_, g) => money(g.estimated) },
+                        { title: t("fund.gaps.actual"), key: "actual", align: "right", onCell: nowrap, render: (_, g) => money(g.actual) },
+                        { title: t("fund.gaps.gap"), key: "gap", align: "right", onCell: nowrap, render: (_, g) => (
+                                <Space size={4}>
+                                    {g.gap === 0 ? money(0) : `${g.gap > 0 ? "+" : "−"}${money(Math.abs(g.gap))}`}
+                                    {g.gap !== 0 && !g.cancelled && <Tag>{t(g.gap > 0 ? "fund.gaps.owedAgain" : "fund.gaps.released")}</Tag>}
+                                    {g.cancelled && <Tag>{t("fund.gaps.cancelled")}</Tag>}
+                                </Space>
+                            ) },
+                        { title: t("fund.gaps.withheld"), key: "withheld", align: "right", onCell: nowrap, responsive: ["lg"],
+                            render: (_, g) => (g.withheld !== 0 ? money(g.withheld) : "—") },
+                    ]} />
             )}
         </>
     );

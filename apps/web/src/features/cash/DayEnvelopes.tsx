@@ -2,21 +2,24 @@ import { Alert, Collapse, Space, Table, Tag, Typography } from "antd";
 import { useFundDay } from "../funds/api";
 import type { DayView } from "../funds/types";
 import { useEnvelopes } from "../funds/CoverSelect";
-import { errorMessage } from "@/lib/errors.ts";
-import { formatMoney } from "@/lib/format.ts";
-import { t } from "@/i18n/t.ts";
+import { errorMessage } from "@/lib/errors";
+import { formatMoney } from "@/lib/format";
+import { t } from "@/i18n/t";
 import { glLabel } from "../funds/CoverSelect";
 
 /** Amount cells on one line. */
 const nowrap = () => ({ className: "fms-nowrap" });
 
 type Row = DayView["funds"][number];
+type Part = Row["parts"][number];
 type DriverRow = DayView["drivers"][number];
 
 /**
- * Daily cash page (Standard, owner and accountant): where the day's collections go, envelope by envelope. The
- * validated part is written; the rest shows what the collections received so far would give if validated now. Nothing
- * received: every envelope at zero.
+ * Daily cash page (Standard, owner and accountant): where the day's collections go, GL by GL (every GL, ADR SaaS-012).
+ * Per GL: what it is owed today (its dues not received yet: days before, today's fixed share, commissions and % of the
+ * collections waiting), what the validated collections gave it, what the collections waiting would give if validated
+ * now, and what stays owed (carried to the next collections). The Emprunts GL opens on its loans. Nothing received:
+ * nothing shared, everything owed stays owed.
  */
 export function DayEnvelopes({ date }: { date: string }) {
     const { reader, feature } = useEnvelopes();
@@ -31,8 +34,11 @@ export function DayEnvelopes({ date }: { date: string }) {
     const currency = data?.currency ?? "XAF";
     const money = (v: number) => formatMoney(v, currency);
     const total = (data?.validatedReceived ?? 0) + (data?.pendingReceived ?? 0);
-    const rows = (data?.funds ?? []).filter((f) => f.fundId === null || f.allocated !== 0 || f.pending !== 0
-        || f.kind === "PAYROLL" || f.kind === "TAX");
+    const rows = data?.funds ?? [];
+    const owner = (r: Row) => r.fundId === null;
+    const amount = (v: number, strong = false) => (
+        <Typography.Text type={v === 0 ? "secondary" : undefined} strong={strong}>{money(v)}</Typography.Text>
+    );
 
     return (
         <div style={{ marginTop: 16 }}>
@@ -41,16 +47,34 @@ export function DayEnvelopes({ date }: { date: string }) {
                 {total === 0 ? t("fund.day.nothing") : t("fund.day.intro", money(total))}
             </Typography.Paragraph>
             <Table<Row> rowKey={(r) => String(r.fundId ?? "owner")} size="small" pagination={false} loading={day.isPending}
-                        dataSource={rows} rowClassName={(r) => (r.fundId === null ? "fms-row-total" : "")}
+                        dataSource={rows} rowClassName={(r) => (owner(r) ? "fms-row-total" : "")} scroll={{ x: 760 }}
+                        expandable={{
+                            rowExpandable: (r) => r.parts.length > 0,
+                            expandedRowRender: (r) => (
+                                <Table<Part> rowKey="loanId" size="small" pagination={false} dataSource={r.parts}
+                                             columns={[
+                                                 { title: t("fund.day.loan"), dataIndex: "label" },
+                                                 { title: t("fund.day.owed"), key: "owed", align: "right", onCell: nowrap, render: (_, p) => amount(p.owed) },
+                                                 { title: t("fund.day.validated"), key: "allocated", align: "right", onCell: nowrap, render: (_, p) => amount(p.allocated) },
+                                                 { title: t("fund.day.pending"), key: "pending", align: "right", onCell: nowrap, render: (_, p) => amount(p.pending) },
+                                                 { title: t("fund.day.remaining"), key: "remaining", align: "right", onCell: nowrap, render: (_, p) => (
+                                                         <Typography.Text type={p.remaining > 0 ? "warning" : "secondary"}>{money(p.remaining)}</Typography.Text>
+                                                     ) },
+                                             ]} />
+                            ),
+                        }}
                         columns={[
                             { title: t("fund.name"), dataIndex: "name",
-                                render: (v: string, r) => glLabel(r.number, r.fundId === null ? t("fund.owner") : v) },
-                            { title: t("fund.day.validated"), key: "allocated", align: "right", onCell: nowrap, render: (_, r) => money(r.allocated) },
-                            { title: t("fund.day.pending"), key: "pending", align: "right", onCell: nowrap, render: (_, r) => (
-                                    <Typography.Text type={r.pending > 0 ? undefined : "secondary"}>{money(r.pending)}</Typography.Text>
-                                ) },
+                                render: (v: string, r) => glLabel(r.number, owner(r) ? t("fund.owner") : v) },
+                            { title: t("fund.day.owed"), key: "owed", align: "right", onCell: nowrap,
+                                render: (_, r) => (owner(r) ? "—" : amount(r.owed)) },
+                            { title: t("fund.day.validated"), key: "allocated", align: "right", onCell: nowrap, render: (_, r) => amount(r.allocated) },
+                            { title: t("fund.day.pending"), key: "pending", align: "right", onCell: nowrap, render: (_, r) => amount(r.pending) },
                             { title: t("fund.day.total"), key: "total", align: "right", onCell: nowrap,
-                                render: (_, r) => <Typography.Text strong>{money(r.allocated + r.pending)}</Typography.Text> },
+                                render: (_, r) => amount(r.allocated + r.pending, true) },
+                            { title: t("fund.day.remaining"), key: "remaining", align: "right", onCell: nowrap, render: (_, r) => (owner(r) ? "—" : (
+                                    <Typography.Text type={r.remaining > 0 ? "warning" : "secondary"}>{money(r.remaining)}</Typography.Text>
+                                )) },
                         ]} />
             {data && data.drivers.length > 0 && (
                 <Collapse ghost style={{ marginTop: 8 }} items={[{
@@ -58,18 +82,18 @@ export function DayEnvelopes({ date }: { date: string }) {
                     label: t("fund.day.byDriver"),
                     children: (
                         <Table<DriverRow> rowKey="driverId" size="small" pagination={false} dataSource={data.drivers} scroll={{ x: 640 }}
-                                          columns={[
-                                              { title: t("dailyPoint.driver"), dataIndex: "name", render: (v: string, d) => (
-                                                      <Space size={6}>{v}{d.validated && <Tag color="green">{t("fund.day.validatedTag")}</Tag>}</Space>
-                                                  ) },
-                                              { title: t("dailyPoint.received"), key: "received", align: "right", onCell: nowrap, render: (_, d) => money(d.received) },
-                                              { title: t("fund.day.commission"), key: "payroll", align: "right", onCell: nowrap,
-                                                  render: (_, d) => (d.validated ? "—" : money(d.payroll)) },
-                                              { title: t("fund.day.charges"), key: "tax", align: "right", onCell: nowrap,
-                                                  render: (_, d) => (d.validated ? "—" : money(d.tax)) },
-                                              { title: t("fund.day.rest"), key: "rest", align: "right", onCell: nowrap,
-                                                  render: (_, d) => (d.validated ? "—" : money(d.rest)) },
-                                          ]} />
+                              columns={[
+                                  { title: t("dailyPoint.driver"), dataIndex: "name", render: (v: string, d) => (
+                                          <Space size={6}>{v}{d.validated && <Tag color="green">{t("fund.day.validatedTag")}</Tag>}</Space>
+                                      ) },
+                                  { title: t("dailyPoint.received"), key: "received", align: "right", onCell: nowrap, render: (_, d) => money(d.received) },
+                                  { title: t("fund.day.commission"), key: "payroll", align: "right", onCell: nowrap,
+                                      render: (_, d) => (d.validated ? "—" : money(d.payroll)) },
+                                  { title: t("fund.day.charges"), key: "tax", align: "right", onCell: nowrap,
+                                      render: (_, d) => (d.validated ? "—" : money(d.tax)) },
+                                  { title: t("fund.day.rest"), key: "rest", align: "right", onCell: nowrap,
+                                      render: (_, d) => (d.validated ? "—" : money(d.rest)) },
+                              ]} />
                     ),
                 }]} />
             )}

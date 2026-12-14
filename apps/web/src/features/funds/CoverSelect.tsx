@@ -61,7 +61,7 @@ export function CoverSelect({ categoryId, value, onChange, block }: GlSelectProp
     const data = funds.data;
     const linked = categoryId === null ? value ?? 0
         : data?.categories.find((c) => c.id === categoryId)?.fundId ?? 0;
-    const envelopes = (data?.funds ?? []).filter((f) => f.active && f.kind !== "LOAN");
+    const envelopes = (data?.funds ?? []).filter((f) => f.active);
     const options = [
         { value: 0, number: ownerNumber, label: glLabel(ownerNumber, t("fund.owner")) },
         ...envelopes.map((f) => ({ value: f.id, number: f.number, label: glLabel(f.number, f.name) })),

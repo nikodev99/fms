@@ -14,14 +14,13 @@ export type TaxPeriodicity = (typeof TAX_PERIODICITIES)[number];
 export interface Fund {
     id: number;
     kind: FundKind;
-    /** GL number, 5 digits inspired by SYSCOHADA (42200 Salaires, 44000 Taxes, 162xx loans, 198xx provisions). */
+    /** GL number, 5 digits inspired by SYSCOHADA (42200 Salaires, 44000 Taxes, 16200 Emprunts, 198xx provisions). */
     number: string;
     name: string;
     active: boolean;
     allocationRuleId: number | null;
     basis: AllocationBasis | null;
     purpose: AllocationPurpose | null;
-    loanId: number | null;
     balance: number;
     owed: number;
     allocated: number;
@@ -31,6 +30,19 @@ export interface Fund {
     backlog: number;
     negative: boolean;
     categoryIds: number[];
+    /** The loans of the Emprunts GL, each with its own figures (empty for the other GLs). */
+    parts: FundPart[];
+}
+
+/** A loan inside the Emprunts GL: owed, allocated and spent this month, what the GL holds for it, still owed. */
+export interface FundPart {
+    loanId: number;
+    label: string;
+    owed: number;
+    allocated: number;
+    spent: number;
+    balance: number;
+    backlog: number;
 }
 
 export interface CategoryLink {
@@ -112,7 +124,7 @@ export interface DayView {
     date: string;
     validatedReceived: number;
     pendingReceived: number;
-    funds: { fundId: number | null; number: string; name: string; kind: FundKind | null; allocated: number; pending: number }[];
+    funds: DayFund[];
     drivers: { driverId: number; name: string; received: number; validated: boolean; payroll: number; tax: number; rest: number }[];
     backlogBefore: number;
     currency: string;
@@ -136,4 +148,30 @@ export interface FundsStatus {
     enabled: boolean;
     history: boolean;
     frozenOn: string | null;
+}
+
+/**
+ * A GL in the daily cash split. `owed` = what the GL needs from the day = `allocated` (validated) + `pending` (what
+ * the collections waiting would give) + `remaining` (still owed afterwards, carried to the next collections). The
+ * owner's (`fundId` null): what is left. `parts`: the loans of the Emprunts GL.
+ */
+export interface DayFund {
+    fundId: number | null;
+    number: string;
+    name: string;
+    kind: FundKind | null;
+    owed: number;
+    allocated: number;
+    pending: number;
+    remaining: number;
+    parts: DayPart[];
+}
+
+export interface DayPart {
+    loanId: number;
+    label: string;
+    owed: number;
+    allocated: number;
+    pending: number;
+    remaining: number;
 }

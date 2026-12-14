@@ -41,7 +41,7 @@ const FIELDS = Object.keys(schema.shape);
 
 /**
  * Direct entry (instructions §4.4): the direction first, then a category of that direction (direct-entry categories
- * only: the others are fed by the modules). Never changed afterwards: reversed (owner).
+ * only: the others are fed by the modules). Never changed afterward: reversed (owner).
  */
 export function TransactionDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
     const { message } = App.useApp();
@@ -78,7 +78,7 @@ export function TransactionDrawer({ open, onClose }: { open: boolean; onClose: (
         { value: -1, label: t("transaction.fund.default", defaultFund ? glLabel(defaultFund.number, defaultFund.name)
                 : glLabel(funds.data?.ownerNumber ?? OWNER_GL, t("fund.owner"))) },
         { value: 0, label: `${glLabel(funds.data?.ownerNumber ?? OWNER_GL, t("fund.owner"))} · ${formatMoney(funds.data?.owner ?? 0, funds.data?.currency ?? "XAF")}` },
-        ...(funds.data?.funds ?? []).filter((f) => f.active && f.kind !== "LOAN")
+        ...(funds.data?.funds ?? []).filter((f) => f.active)
             .map((f) => ({ value: f.id, label: `${glLabel(f.number, f.name)} · ${formatMoney(f.balance, funds.data?.currency ?? "XAF")}` })),
     ], [funds.data, defaultFund]);
     const accountOptions = useMemo(() => (accounts.data?.accounts ?? []).filter((a) => a.active).map((a) => ({

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import {
     BankOutlined,
     BarChartOutlined,
+    FundProjectionScreenOutlined,
     CalculatorOutlined,
     CarOutlined,
     CreditCardOutlined,
@@ -57,6 +58,8 @@ export const NAV_ITEMS: NavItem[] = [
 
     { id: "reports", path: "/reports", labelKey: "nav.reports", icon: <BarChartOutlined />, section: "nav.section.analysis", ready: true,
         roles: ["OWNER", "ACCOUNTANT"] },
+    { id: "planning", path: "/planning", labelKey: "nav.planning", icon: <FundProjectionScreenOutlined />,
+        section: "nav.section.analysis", ready: true, roles: ["OWNER", "ACCOUNTANT"] },
 
     { id: "team", path: "/team", labelKey: "nav.team", icon: <UsergroupAddOutlined />, section: "footer", ready: true, roles: ["OWNER"] },
     { id: "settings", path: "/settings", labelKey: "nav.settings", icon: <SettingOutlined />, section: "footer", ready: true },

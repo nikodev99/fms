@@ -10,6 +10,11 @@
   --fms-series-out: #f47230;
   --fms-series-positive: #257de0;
   --fms-series-negative: #ec4647;
+  // planning scenarios (ADR SaaS-013): categorical slots 2, 1, 3 — a scenario keeps its colour on every chart
+  --fms-series-prudent: #f47230;
+  --fms-series-base: #257de0;
+  --fms-series-optimistic: #00b894;
+  --fms-series-zero: #9c9c9c;
 }
 
 :root[data-theme="dark"] {
@@ -19,6 +24,10 @@
   --fms-series-out: #e76624;
   --fms-series-positive: #338ced;
   --fms-series-negative: #eb6263;
+  --fms-series-prudent: #e76624;
+  --fms-series-base: #338ced;
+  --fms-series-optimistic: #00a888;
+  --fms-series-zero: #6b6b6b;
 }
 
 .fms-chart {
