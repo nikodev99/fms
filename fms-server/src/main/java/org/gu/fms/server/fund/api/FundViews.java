@@ -16,8 +16,17 @@ public final class FundViews {
     }
 
     /**
+     * Access to the envelopes page (ADR SaaS-011 §4): {@code enabled} with {@code fund_accounting}; otherwise
+     * {@code history} says whether the organisation used them before (then readable, frozen, the latest movement on
+     * {@code frozenOn}, null without any); without history the page is locked.
+     */
+    public record FundsStatus(boolean enabled, boolean history, LocalDate frozenOn) {
+    }
+
+    /**
      * @param enabled      the plan has {@code fund_accounting}; false: the history only (nothing shared out nor followed)
      * @param loansEnabled the plan has {@code advanced_loans} (an envelope per loan)
+     * @param ownerNumber  GL number of the owner's (not a row): 10400
      * @param consolidated consolidated cash today (active accounts included in it)
      * @param reserved     held by the envelopes (sum of their balances)
      * @param owner        the owner's: consolidated − reserved, what he may withdraw
@@ -25,7 +34,8 @@ public final class FundViews {
      * @param plan         what should be set aside for the month (every plan; the only view of Basic)
      * @param categories   categories of outflows and the envelope that pays them by default (null = the owner's)
      */
-    public record FundsView(boolean enabled, boolean loansEnabled, String month, long consolidated, long reserved,
+    public record FundsView(boolean enabled, boolean loansEnabled, String month, String ownerNumber, long consolidated,
+                            long reserved,
                             long owner, long backlog, List<FundView> funds, List<PlanLine> plan,
                             List<CategoryLink> categories, String currency) {
     }
@@ -35,7 +45,7 @@ public final class FundViews {
      * from the collections), spent (outflows paid, reversals deducted), transferred (by the owner, + in, − out),
      * regularised (payslips: withholdings and surpluses given back); {@code backlog}: owed and not received yet.
      */
-    public record FundView(long id, FundKind kind, String name, boolean active, Long allocationRuleId,
+    public record FundView(long id, FundKind kind, String number, String name, boolean active, Long allocationRuleId,
                            AllocationBasis basis, AllocationPurpose purpose, Long loanId, long balance, long owed,
                            long allocated, long spent, long transferred, long regularised, long backlog,
                            boolean negative, List<Long> categoryIds) {
@@ -78,7 +88,7 @@ public final class FundViews {
     }
 
     /** An envelope of the day; {@code fundId} null = the owner's. */
-    public record DayFund(Long fundId, String name, FundKind kind, long allocated, long pending) {
+    public record DayFund(Long fundId, String number, String name, FundKind kind, long allocated, long pending) {
     }
 
     /**

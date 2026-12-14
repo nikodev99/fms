@@ -5,6 +5,7 @@ import { useEnvelopes } from "../funds/CoverSelect";
 import { errorMessage } from "@/lib/errors.ts";
 import { formatMoney } from "@/lib/format.ts";
 import { t } from "@/i18n/t.ts";
+import { glLabel } from "../funds/CoverSelect";
 
 /** Amount cells on one line. */
 const nowrap = () => ({ className: "fms-nowrap" });
@@ -42,7 +43,8 @@ export function DayEnvelopes({ date }: { date: string }) {
             <Table<Row> rowKey={(r) => String(r.fundId ?? "owner")} size="small" pagination={false} loading={day.isPending}
                         dataSource={rows} rowClassName={(r) => (r.fundId === null ? "fms-row-total" : "")}
                         columns={[
-                            { title: t("fund.name"), dataIndex: "name", render: (v: string, r) => (r.fundId === null ? t("fund.owner") : v) },
+                            { title: t("fund.name"), dataIndex: "name",
+                                render: (v: string, r) => glLabel(r.number, r.fundId === null ? t("fund.owner") : v) },
                             { title: t("fund.day.validated"), key: "allocated", align: "right", onCell: nowrap, render: (_, r) => money(r.allocated) },
                             { title: t("fund.day.pending"), key: "pending", align: "right", onCell: nowrap, render: (_, r) => (
                                     <Typography.Text type={r.pending > 0 ? undefined : "secondary"}>{money(r.pending)}</Typography.Text>

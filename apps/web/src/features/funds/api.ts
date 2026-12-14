@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, post, put } from "@/lib/api.ts";
-import type { DayView, FundEntry, FundsOverview, FundTransferRequest, GapLine } from "./types";
+import type { DayView, FundEntry, FundsOverview, FundsStatus, FundTransferRequest, GapLine } from "./types";
 
 /** Owner and accountant; the funds are followed with fund_accounting (otherwise: history only). */
 export function useFunds(month: string, enabled = true) {
@@ -9,6 +9,16 @@ export function useFunds(month: string, enabled = true) {
         queryFn: () => api<FundsOverview>(`/api/funds?month=${encodeURIComponent(month)}`),
         placeholderData: (previous) => previous,
         enabled,
+    });
+}
+
+/** Open, frozen or locked (menu and page); asked only without fund_accounting. */
+export function useFundsStatus(enabled = true) {
+    return useQuery({
+        queryKey: ["funds", "status"],
+        queryFn: () => api<FundsStatus>("/api/funds/status"),
+        enabled,
+        staleTime: 60_000,
     });
 }
 
@@ -26,10 +36,6 @@ function useFundMutation<V>(fn: (v: V) => Promise<FundsOverview>) {
 }
 
 export const useFundTransfer = () => useFundMutation((r: FundTransferRequest) => post<FundsOverview>("/api/funds/transfers", r));
-export const useFundCategories = () =>
-    useFundMutation(({ fundId, categoryIds }: { fundId: number; categoryIds: number[] }) =>
-        put<FundsOverview>(`/api/funds/${fundId}/categories`, { categoryIds }));
-
 /** The day's collections and where they go (Standard, owner and accountant). */
 export function useFundDay(date: string, enabled = true) {
     return useQuery({

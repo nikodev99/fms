@@ -66,6 +66,12 @@ public class LoanEntity {
     @Column(name = "bank_instalment")
     private Long bankInstalment;
 
+    @Column(name = "upfront_fees", nullable = false)
+    private long upfrontFees;
+
+    @Column(name = "fees_transaction_id")
+    private Long feesTransactionId;
+
     @Column(name = "disbursement_date")
     private LocalDate disbursementDate;
 
@@ -113,14 +119,16 @@ public class LoanEntity {
         firstDueDate = l.firstDueDate();
         insurancePerInstalment = l.insurancePerInstalment() == null ? 0 : l.insurancePerInstalment().minor();
         bankInstalment = Inputs.minor(l.bankInstalment());
+        upfrontFees = l.upfrontFees() == null ? 0 : l.upfrontFees().minor();
         disbursementDate = l.disbursementDate();
         disbursementAccountId = l.disbursementAccountId();
         notes = l.notes();
         updatedAt = now;
     }
 
-    public void linkDisbursement(long transactionId, Instant now) {
+    public void linkDisbursement(long transactionId, Long feesTransaction, Instant now) {
         disbursementTransactionId = transactionId;
+        feesTransactionId = feesTransaction;
         updatedAt = now;
     }
 
@@ -133,7 +141,7 @@ public class LoanEntity {
     public Loan toDomain(CurrencyUnit currency, List<Long> vehicleIds) {
         return new Loan(id, version, lender, reference, purpose, Money.of(principal, currency),
                 Inputs.ofBasisPoints(annualRateBp), termCount, frequency, firstDueDate,
-                Money.of(insurancePerInstalment, currency), Inputs.money(bankInstalment, currency), disbursementDate,
+                Money.of(insurancePerInstalment, currency), Inputs.money(bankInstalment, currency), Money.of(upfrontFees, currency), disbursementDate,
                 disbursementAccountId, disbursementTransactionId, status, cancelReason, notes, vehicleIds);
     }
 
@@ -143,6 +151,7 @@ public class LoanEntity {
     public LoanStatus getStatus() { return status; }
     public long getPrincipal() { return principal; }
     public Long getDisbursementTransactionId() { return disbursementTransactionId; }
+    public Long getFeesTransactionId() { return feesTransactionId; }
     public String getLender() { return lender; }
     public String getReference() { return reference; }
 }

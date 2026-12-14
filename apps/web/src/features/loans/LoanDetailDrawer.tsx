@@ -146,6 +146,12 @@ export function LoanDetailDrawer({ loanId, onEdit, onClose }: {
                         <Descriptions.Item label={t("loan.disbursementAccount")}>
                             {loan.disbursementAccountName ? `${loan.disbursementAccountName} · ${formatDate(loan.disbursementDate)}` : t("loan.noDisbursement")}
                         </Descriptions.Item>
+                        {loan.upfrontFees > 0 && (
+                            <>
+                                <Descriptions.Item label={t("loan.upfrontFees")}>{money(loan.upfrontFees)}</Descriptions.Item>
+                                <Descriptions.Item label={t("loan.received")}>{money(loan.received)}</Descriptions.Item>
+                            </>
+                        )}
                         <Descriptions.Item label={t("loan.vehicles")}>{loan.registrations.join(", ") || t("loan.vehicles.none")}</Descriptions.Item>
                         {loan.settledCount > 0 && (
                             <Descriptions.Item label={t("loan.settledBeforeStart")} span={2}>

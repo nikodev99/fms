@@ -14,6 +14,8 @@ export type TaxPeriodicity = (typeof TAX_PERIODICITIES)[number];
 export interface Fund {
     id: number;
     kind: FundKind;
+    /** GL number, 5 digits inspired by SYSCOHADA (42200 Salaires, 44000 Taxes, 162xx loans, 198xx provisions). */
+    number: string;
     name: string;
     active: boolean;
     allocationRuleId: number | null;
@@ -43,6 +45,8 @@ export interface FundsOverview {
     enabled: boolean;
     loansEnabled: boolean;
     month: string;
+    /** GL number of the owner's (not a row): 10400. */
+    ownerNumber: string;
     consolidated: number;
     reserved: number;
     /** The owner's fund: consolidated − reserved. */
@@ -108,7 +112,7 @@ export interface DayView {
     date: string;
     validatedReceived: number;
     pendingReceived: number;
-    funds: { fundId: number | null; name: string; kind: FundKind | null; allocated: number; pending: number }[];
+    funds: { fundId: number | null; number: string; name: string; kind: FundKind | null; allocated: number; pending: number }[];
     drivers: { driverId: number; name: string; received: number; validated: boolean; payroll: number; tax: number; rest: number }[];
     backlogBefore: number;
     currency: string;
@@ -122,4 +126,14 @@ export interface CompanyTaxItem {
     periodicity: TaxPeriodicity;
     active: boolean;
     notes: string | null;
+}
+
+/**
+ * Access to the envelopes (ADR SaaS-011 §4): open with fund_accounting; otherwise frozen (read only) when the
+ * organisation used them under Standard (`history`, latest movement on `frozenOn`), locked when it never did.
+ */
+export interface FundsStatus {
+    enabled: boolean;
+    history: boolean;
+    frozenOn: string | null;
 }

@@ -1,5 +1,5 @@
 import { Button, Dropdown, Layout, Menu, Tag, Tooltip, Typography, type MenuProps } from "antd";
-import { MenuFoldOutlined, MenuUnfoldOutlined } from "@ant-design/icons";
+import { LockOutlined, MenuFoldOutlined, MenuUnfoldOutlined } from "@ant-design/icons";
 import { Link, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import { NAV_ITEMS, SECTIONS, navItemFor, visibleItems, type NavItem } from "../navigation";
 import { useSidebarCollapse } from "../useSidebarCollapse";
@@ -14,11 +14,24 @@ import { Logo } from "./Logo";
 import { IdleWarning } from "./IdleWarning";
 import { useSession } from "@/lib/session";
 import { AlertBanner, AlertBell, AlertGate } from "@/features/alerts/AlertCenter";
+import { useFundsLocked } from "@/features/funds/useFundsLocked";
+import { lowestPlan } from "@/features/settings/access";
 
 const { Sider, Header, Content } = Layout;
 
-function toMenuItem(item: NavItem): NonNullable<MenuProps["items"]>[number] {
-    return { key: item.id, icon: item.icon, label: t(item.labelKey) };
+/** {@code lockedIn}: the plan that unlocks the entry (shown greyed with a lock, not clickable); null = open. */
+function toMenuItem(item: NavItem, lockedIn: string | null = null): NonNullable<MenuProps["items"]>[number] {
+    if (lockedIn === null) {
+        return { key: item.id, icon: item.icon, label: t(item.labelKey) };
+    }
+    return {
+        key: item.id, icon: item.icon, disabled: true, title: t("nav.locked", lockedIn),
+        label: (
+            <Tooltip title={t("nav.locked", lockedIn)} placement="right">
+                <span className="fms-nav-locked">{t(item.labelKey)} <LockOutlined /></span>
+            </Tooltip>
+        ),
+    };
 }
 
 /** Sidebar widths (px), expanded and collapsed to icons; the main area is offset by the same amount. */
@@ -33,15 +46,18 @@ export function AppShell() {
     const current = navItemFor(pathname);
     const { collapsed, narrow, toggle, close, onBreakpoint } = useSidebarCollapse();
     const items = visibleItems(me?.role);
+    // Envelopes in Basic: locked when never used under Standard, open (frozen) otherwise
+    const funds = useFundsLocked();
+    const lockOf = (item: NavItem) => (item.id === "funds" && funds.locked ? lowestPlan(funds.availableIn) : null);
     const { mode, setMode } = useThemeMode();
 
     const mainItems: MenuProps["items"] = SECTIONS.map((section) => ({
         type: "group" as const,
         key: section,
         label: collapsed ? null : t(section),
-        children: items.filter((i) => i.section === section).map(toMenuItem),
+        children: items.filter((i) => i.section === section).map((i) => toMenuItem(i, lockOf(i))),
     }));
-    const footerItems: MenuProps["items"] = items.filter((i) => i.section === "footer").map(toMenuItem);
+    const footerItems: MenuProps["items"] = items.filter((i) => i.section === "footer").map((i) => toMenuItem(i));
     // on a narrow window the open menu lies over the page: a choice folds it
     const overlay = narrow && !collapsed;
 

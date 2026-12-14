@@ -52,6 +52,11 @@ export interface ReferenceListProps<T extends Item, V extends FieldValues> {
      * envelopes). Its error is shown in the drawer, the item itself being saved.
      */
     afterSave?: (saved: T, values: V) => Promise<void>;
+    /**
+     * Content of the drawer below the form, outside its locked state (e.g. the GL of a system category, saved on its
+     * own). {@code item} null: creation.
+     */
+    drawerExtra?: (item: T | null) => ReactNode;
 }
 
 type Editing<T> = { mode: "closed" } | { mode: "create" } | { mode: "edit"; item: T };
@@ -213,6 +218,7 @@ export function ReferenceList<T extends Item, V extends FieldValues>(p: Referenc
                     {p.renderForm(form, { item, disabled })}
                     <button type="submit" hidden />
                 </Form>
+                {editing.mode !== "closed" && p.drawerExtra?.(item)}
             </Drawer>
         </section>
     );

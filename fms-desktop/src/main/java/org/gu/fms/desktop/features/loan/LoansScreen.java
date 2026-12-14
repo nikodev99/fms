@@ -1,8 +1,10 @@
 package org.gu.fms.desktop.features.loan;
 
 import org.gu.fms.desktop.features.finance.AccountRepository;
+import org.gu.fms.desktop.features.settings.OperationsService;
 import org.gu.fms.desktop.features.vehicle.VehicleRepository;
 import org.gu.fms.desktop.platform.i18n.Messages;
+import org.gu.fms.desktop.platform.session.UserSession;
 import org.gu.fms.desktop.platform.settings.AppSettings;
 import jakarta.inject.Inject;
 import javafx.beans.Observable;
@@ -38,6 +40,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Finances › Emprunts : conditions, tableau d'amortissement, paiement des échéances. L'échéance indiquée par la banque
@@ -59,11 +62,17 @@ public final class LoansScreen extends CrudScreen<Loan> {
     private volatile List<Vehicle> vehicleList = List.of();
     private volatile List<FinancialAccount> accountList = List.of();
     private volatile Map<Long, List<LoanInstalment>> schedules = Map.of();
+    private final OperationsService operations;
+    private final UserSession session;
+    private volatile LocalDate startDate;
 
     @Inject
     public LoansScreen(CrudContext ui, LoanService service, LoanInstalmentRepository instalmentRepo,
-                       VehicleRepository vehicles, AccountRepository accounts, Clock clock, AppSettings settings) {
+                       VehicleRepository vehicles, AccountRepository accounts, Clock clock, AppSettings settings,
+                       OperationsService operations, UserSession session) {
         super(ui, service);
+        this.operations = operations;
+        this.session = session;
         this.service = service;
         this.instalmentRepo = instalmentRepo;
         this.vehicles = vehicles;
@@ -93,6 +102,22 @@ public final class LoansScreen extends CrudScreen<Loan> {
             map.computeIfAbsent(i.loanId(), k -> new java.util.ArrayList<>()).add(i);
         }
         schedules = map;
+        startDate = operations.load().startDate();
+    }
+
+    /** La reprise s'annule tant qu'aucune échéance suivante n'a été payée dans FMS. */
+    private boolean undoableSettlement(Loan l) {
+        List<LoanInstalment> sched = schedule(l);
+        int first = sched.stream().filter(LoanInstalment::isSettledBeforeStart).mapToInt(LoanInstalment::seq).min()
+                .orElse(Integer.MAX_VALUE);
+        return first != Integer.MAX_VALUE && sched.stream().noneMatch(i -> i.isPaid() && i.seq() > first);
+    }
+
+    /** Échéances à payer dues avant la date de démarrage (emprunt déjà en cours) : candidates à la reprise. */
+    private List<LoanInstalment> settleable(Loan l) {
+        LocalDate start = startDate;
+        return start == null ? List.of() : schedule(l).stream()
+                .filter(i -> i.status() == InstalmentStatus.DUE && i.dueDate().isBefore(start)).toList();
     }
 
     private List<LoanInstalment> schedule(Loan l) {
@@ -163,6 +188,22 @@ public final class LoansScreen extends CrudScreen<Loan> {
     @Override
     protected String hint() {
         return messages.get("loans.hint");
+    }
+
+    /** Enregistrer un emprunt passe le déblocage en trésorerie et fixe l'échéancier : confirmation. */
+    @Override
+    protected CompletableFuture<Boolean> beforeSave(Loan l, boolean creating) {
+        if (!creating) {
+            return CompletableFuture.completedFuture(true);
+        }
+        String account = l.disbursementAccountId() == null ? null : accountList.stream()
+                .filter(a -> a.id().equals(l.disbursementAccountId())).map(FinancialAccount::name).findFirst()
+                .orElse(null);
+        return ui.dialogs().confirm(messages.get("confirm.important.title"), account == null
+                        ? messages.get("loan.confirm.noAccount", ui.formats().money(l.principal()), l.lender())
+                        : messages.get("loan.confirm", ui.formats().money(l.principal()), l.lender(), account,
+                        ui.formats().date(l.disbursementDate())),
+                messages.get("action.confirm"), Tone.WARNING);
     }
 
     @Override
@@ -246,7 +287,32 @@ public final class LoansScreen extends CrudScreen<Loan> {
             }));
             actions.add(reverse);
         });
-        if (existing.status() != LoanStatus.CANCELLED && lastPaid(existing).isEmpty()) {
+        if (session.isOwner() && existing.status() == LoanStatus.ACTIVE && !settleable(existing).isEmpty()) {
+            Button settle = new Button(messages.get("loan.settle"), new FmsIcon(AppIcon.OPENING, 16));
+            settle.getStyleClass().add("secondary");
+            settle.setOnAction(e -> closeEditor().thenAccept(closed -> {
+                if (closed) {
+                    openSettlement(existing);
+                }
+            }));
+            actions.add(settle);
+        }
+        if (session.isOwner() && undoableSettlement(existing)) {
+            Button undo = new Button(messages.get("loan.settle.undo"), new FmsIcon(AppIcon.REVERSE, 16));
+            undo.getStyleClass().add("danger");
+            undo.setOnAction(e -> closeEditor().thenAccept(closed -> {
+                if (closed) {
+                    ui.dialogs().reason(messages.get("loan.settle.undo.title"), messages.get("loan.settle.undo.text"),
+                                    messages.get("common.reason"), messages.get("loan.settle.undo"), Tone.DANGER)
+                            .thenAccept(reason -> reason.ifPresent(r -> ui.run(
+                                    () -> service.undoSettlements(existing.id(), r),
+                                    n -> messages.get("loan.settle.undone", n), x -> refresh())));
+                }
+            }));
+            actions.add(undo);
+        }
+        if (existing.status() != LoanStatus.CANCELLED && lastPaid(existing).isEmpty()
+                && schedule(existing).stream().noneMatch(LoanInstalment::isSettledBeforeStart)) {
             Button cancel = new Button(messages.get("loan.cancel"), new FmsIcon(AppIcon.CANCEL, 16));
             cancel.getStyleClass().add("danger");
             cancel.setOnAction(e -> closeEditor().thenAccept(closed -> {
@@ -260,6 +326,36 @@ public final class LoansScreen extends CrudScreen<Loan> {
             actions.add(cancel);
         }
         return actions;
+    }
+
+    /**
+     * Reprise d'un emprunt déjà en cours : le propriétaire choisit la dernière échéance réglée avant la date de
+     * démarrage ; elle et les précédentes à payer passent « réglées avant le démarrage », sans transaction.
+     */
+    private void openSettlement(Loan loan) {
+        List<LoanInstalment> candidates = settleable(loan);
+        Form form = ui.forms().create();
+        ChoiceInput<LoanInstalment> last = form.choice("upToSeq", messages.get("loan.settle.upTo"), candidates,
+                        i -> messages.get("loan.settle.option", i.seq(), ui.formats().date(i.dueDate()),
+                                ui.formats().money(i.total()))).required().span(2)
+                .help(messages.get("loan.settle.help", ui.formats().date(startDate)));
+        last.setValue(candidates.get(candidates.size() - 1));
+        ui.<Integer>formDrawer(messages.get("loan.settle"))
+                .subtitle(loan.label())
+                .form(form)
+                .saveLabel(messages.get("loan.settle.save"), AppIcon.OPENING)
+                .confirm(messages.get("confirm.important.title"), () -> messages.get("loan.settle.confirm",
+                                candidates.get(0).seq(), last.getValue().seq(), ui.formats().date(startDate)),
+                        messages.get("loan.settle.save"))
+                .onSave(() -> {
+                    int upTo = last.getValue() == null ? 0 : last.getValue().seq();
+                    return () -> service.settleBeforeStart(loan.id(), upTo);
+                })
+                .onSuccess(n -> {
+                    ui.toasts().success(messages.get("loan.settled", n));
+                    refresh();
+                })
+                .open();
     }
 
     private void openPayment(Loan loan, LoanInstalment i) {
@@ -284,6 +380,10 @@ public final class LoansScreen extends CrudScreen<Loan> {
                 .header(details)
                 .form(form)
                 .saveLabel(messages.get("loan.pay.confirm"), AppIcon.PAY)
+                .confirm(messages.get("confirm.payment.title"), () -> messages.get("loan.pay.confirmText",
+                                i.seq(), ui.formats().money(i.total()), account.getValue() == null ? "—"
+                                        : account.getValue().name(), ui.formats().date(date.getValue())),
+                        messages.get("loan.pay.confirm"))
                 .onSave(() -> {
                     Long accountId = account.getValue() == null ? null : account.getValue().id();
                     LocalDate d = date.getValue();
@@ -435,7 +535,7 @@ public final class LoansScreen extends CrudScreen<Loan> {
             return new Loan(existing == null ? null : existing.id(), existing == null ? 0 : existing.version(),
                     lender.getValue(), reference.getValue(), purpose.getValue(), principal.getValue(), rate.getValue(),
                     count == null ? null : Math.toIntExact(Math.min(count, Integer.MAX_VALUE)), frequency.getValue(),
-                    firstDue.getValue(), insurance.getValue(), bankInstalment.getValue(), disbursed.getValue(),
+                    firstDue.getValue(), insurance.getValue(), bankInstalment.getValue(), null, disbursed.getValue(),
                     account.getValue() == null ? null : account.getValue().id(),
                     existing == null ? null : existing.disbursementTransactionId(),
                     existing == null ? LoanStatus.ACTIVE : existing.status(),
@@ -456,7 +556,12 @@ public final class LoansScreen extends CrudScreen<Loan> {
                 DetailList details = new DetailList();
                 details.add(messages.get("loan.status"), status(existing).text(), status(existing).tone());
                 details.add(messages.get("loans.column.outstanding"), ui.formats().money(outstanding(existing)));
-                long paid = sched.stream().filter(LoanInstalment::isPaid).count();
+                long paid = sched.stream().filter(LoanInstalment::isSettled).count();
+                long before = sched.stream().filter(LoanInstalment::isSettledBeforeStart).count();
+                if (before > 0) {
+                    details.add(messages.get("loan.settledBeforeStart"), messages.get("loan.settledBeforeStart.value",
+                            before));
+                }
                 details.add(messages.get("loan.progress"), messages.get("loan.progress.value", paid, sched.size()));
                 if (existing.cancelReason() != null) {
                     details.add(messages.get("common.reason"), existing.cancelReason());
@@ -477,7 +582,7 @@ public final class LoansScreen extends CrudScreen<Loan> {
             t.getColumns().add(col(messages.get("loan.instalment.principal"), i -> ui.formats().amount(i.principal())));
             t.getColumns().add(col(messages.get("loan.instalment.interest"), i -> ui.formats().amount(i.interest())));
             t.getColumns().add(col(messages.get("loan.instalment.total"), i -> ui.formats().amount(i.total())));
-            t.getColumns().add(col(messages.get("loan.instalment.status"), i -> i.isPaid()
+            t.getColumns().add(col(messages.get("loan.instalment.status"), i -> i.isSettled()
                     ? messages.label(i.status())
                     : i.isOverdue(today()) ? messages.get("loan.status.overdue") : messages.label(i.status())));
             t.getColumns().get(0).setMinWidth(32);

@@ -1,10 +1,12 @@
 import { useState } from "react";
 import dayjs from "dayjs";
-import { Alert, App, Button, DatePicker, Drawer, Empty, Form, Input, Modal, Select, Space, Table, Tabs, Tag, Typography,
+import { Alert, App, Button, DatePicker, Drawer, Empty, Form, Input, Modal, Result, Select, Space, Spin, Table, Tabs, Tag, Typography,
     type TableColumnsType } from "antd";
-import { SwapOutlined, WarningOutlined } from "@ant-design/icons";
-import { useFundCategories, useFundEntries, useFundGaps, useFunds, useFundTransfer } from "./api";
+import { LockOutlined, SwapOutlined, WarningOutlined } from "@ant-design/icons";
+import { Link } from "@tanstack/react-router";
+import { useFundEntries, useFundsStatus, useFundGaps, useFunds, useFundTransfer } from "./api";
 import type { Fund, FundEntry, FundsOverview, GapLine, PlanLine } from "./types";
+import { glLabel } from "./CoverSelect";
 import { Kpi, Kpis } from "@/components/finance/Kpi";
 import { Amount } from "@/components/finance/Amount";
 import { MoneyInput } from "@/components/inputs";
@@ -22,6 +24,8 @@ const nowrap = () => ({ className: "fms-nowrap" });
 interface Row {
     key: string;
     fund: Fund | null;
+    /** GL number (10400 for the owner's). */
+    number: string;
     name: string;
     balance: number;
     owed: number;
@@ -33,10 +37,10 @@ interface Row {
 
 function rowsOf(data: FundsOverview): Row[] {
     const rows: Row[] = data.funds.filter((f) => f.active || f.balance !== 0).map((f) => ({
-        key: String(f.id), fund: f, name: f.name, balance: f.balance, owed: f.owed, allocated: f.allocated, spent: f.spent,
+        key: String(f.id), fund: f, number: f.number, name: f.name, balance: f.balance, owed: f.owed, allocated: f.allocated, spent: f.spent,
         backlog: f.backlog, negative: f.negative,
     }));
-    rows.push({ key: "owner", fund: null, name: t("fund.owner"), balance: data.owner, owed: 0, allocated: 0, spent: 0,
+    rows.push({ key: "owner", fund: null, number: data.ownerNumber, name: t("fund.owner"), balance: data.owner, owed: 0, allocated: 0, spent: 0,
         backlog: 0, negative: data.owner < 0 });
     return rows;
 }
@@ -45,16 +49,48 @@ function rowsOf(data: FundsOverview): Row[] {
  * Finance › Envelopes (GL, ADR SaaS-009 / SaaS-010). The money stays in the real accounts; each envelope is a label on
  * the consolidated cash: owed every day (salaries, taxes, instalments, provisions), filled only by validated
  * collections (never more than received, the rest carried), used by the outflows of its categories; what no envelope
- * holds is the owner's. Standard (fund_accounting); Basic sees the month's plan.
+ * holds is the owner's. Standard (fund_accounting). In Basic (ADR SaaS-011 §4): locked if the organisation never
+ * used them (the menu entry too), frozen and read only if it did under Standard.
  */
 export function FundsPage() {
-    const { me } = useSession();
     const feature = useFeature("fund_accounting");
-    const [month, setMonth] = useState(dayjs().format("YYYY-MM"));
+    const status = useFundsStatus(!feature.loading && !feature.entitled);
+    if (feature.loading || (!feature.entitled && status.isPending)) {
+        return <div className="fms-panel"><Spin /></div>;
+    }
+    if (!feature.entitled) {
+        if (status.error) {
+            return <div className="fms-panel"><Alert type="error" showIcon title={errorMessage(status.error)} /></div>;
+        }
+        if (!status.data?.history) {
+            return <LockedFunds />;
+        }
+    }
+    const frozenOn = feature.entitled ? null : status.data?.frozenOn ?? null;
+    return <FundsContent frozen={!feature.entitled} frozenOn={frozenOn} />;
+}
+
+/** Basic, envelopes never used: nothing to show, what Standard brings. Also reached by the address. */
+function LockedFunds() {
+    const { me } = useSession();
+    return (
+        <div className="fms-panel">
+            <Result icon={<LockOutlined />} title={<Space>{t("fund.locked.title")}<PlanLock feature="fund_accounting" /></Space>}
+                    subTitle={t("fund.locked.text")}
+                    extra={me?.role === "OWNER" ? (
+                        <Link to="/settings" search={{ tab: "subscription" }}><Button type="primary">{t("fund.locked.upgrade")}</Button></Link>
+                    ) : undefined} />
+        </div>
+    );
+}
+
+function FundsContent({ frozen, frozenOn }: { frozen: boolean; frozenOn: string | null }) {
+    const { me } = useSession();
+    // frozen: open on the month of the latest movement, the current one shows nothing moved
+    const [month, setMonth] = useState((frozenOn ? dayjs(frozenOn) : dayjs()).format("YYYY-MM"));
     const funds = useFunds(month);
     const [entriesOf, setEntriesOf] = useState<Row | null>(null);
     const [transfer, setTransfer] = useState<{ from: number | null; to: number | null } | null>(null);
-    const [categoriesOf, setCategoriesOf] = useState<Fund | null>(null);
     const data = funds.data;
     const currency = data?.currency ?? "XAF";
     const money = (v: number) => formatMoney(v, currency);
@@ -62,6 +98,8 @@ export function FundsPage() {
     const writable = owner && !!data?.enabled;
 
     const columns: TableColumnsType<Row> = [
+        { title: t("fund.number"), dataIndex: "number", key: "number", width: 90, onCell: nowrap,
+            render: (v: string) => <Typography.Text strong>{v}</Typography.Text> },
         { title: t("fund.name"), key: "name", render: (_, r) => (
                 <Space size={0} orientation="vertical">
                     <Typography.Text strong>{r.name}{r.fund && !r.fund.active && <Tag style={{ marginLeft: 8 }}>{t("fund.inactive.tag")}</Tag>}</Typography.Text>
@@ -94,9 +132,6 @@ export function FundsPage() {
                             {t("fund.transfer")}
                         </Button>
                     )}
-                    {writable && r.fund && r.fund.kind !== "LOAN" && (
-                        <Button size="small" type="link" onClick={() => setCategoriesOf(r.fund)}>{t("fund.categories")}</Button>
-                    )}
                 </Space>
             ) },
     ];
@@ -115,20 +150,6 @@ export function FundsPage() {
         <DatePicker picker="month" allowClear={false} value={dayjs(`${month}-01`)} format="MMMM YYYY"
                     onChange={(d) => d && setMonth(d.format("YYYY-MM"))} disabledDate={(d) => d.isAfter(dayjs(), "month")} />
     );
-
-    if (!feature.loading && !feature.entitled) {
-        // Basic: no envelope is written; what should be set aside this month, from the same rules
-        return (
-            <div className="fms-panel">
-                <Alert type="info" showIcon style={{ marginBottom: 16 }}
-                       title={<Space>{t("fund.locked.title")}<PlanLock feature="fund_accounting" /></Space>}
-                       description={t("fund.locked.text")} />
-                <div className="fms-toolbar"><Space wrap>{monthPicker}</Space></div>
-                {funds.error ? <Alert type="error" showIcon title={errorMessage(funds.error)} />
-                    : data && <PlanTable plan={data.plan} consolidated={data.consolidated} currency={currency} />}
-            </div>
-        );
-    }
 
     const envelopes = (
         <>
@@ -157,19 +178,24 @@ export function FundsPage() {
 
     return (
         <div className="fms-panel">
+            {frozen && (
+                <Alert type="warning" showIcon style={{ marginBottom: 16 }}
+                       title={<Space>{t("fund.frozen.title")}<PlanLock feature="fund_accounting" /></Space>}
+                       description={frozenOn ? t("fund.frozen.text", formatDate(frozenOn)) : t("fund.frozen.textEmpty")} />
+            )}
             <Tabs destroyOnHidden items={[
                 { key: "envelopes", label: t("fund.tab.envelopes"), children: envelopes },
-                { key: "plan", label: t("fund.tab.plan"), children: (
+                // the month's plan is computed from today's settings: Standard only, never part of the frozen history
+                ...(frozen ? [] : [{ key: "plan", label: t("fund.tab.plan"), children: (
                         <>
                             <div className="fms-toolbar"><Space wrap>{monthPicker}</Space></div>
                             {data && <PlanTable plan={data.plan} consolidated={data.consolidated} currency={currency} />}
                         </>
-                    ) },
+                    ) }]),
                 { key: "gaps", label: t("fund.tab.gaps"), children: <GapsTab month={month} currency={currency} /> },
             ]} />
             <EntriesDrawer row={entriesOf} currency={currency} onClose={() => setEntriesOf(null)} />
             {data && <TransferModal open={transfer !== null} preset={transfer} data={data} onClose={() => setTransfer(null)} />}
-            {data && <CategoriesModal fund={categoriesOf} data={data} onClose={() => setCategoriesOf(null)} />}
         </div>
     );
 }
@@ -193,7 +219,7 @@ function EntriesDrawer({ row, currency, onClose }: { row: Row | null; currency: 
     ];
     return (
         <Drawer open={row !== null} onClose={onClose} size={640} destroyOnHidden
-                title={<Space>{row?.name}<Typography.Text type="secondary">{row ? formatMoney(row.balance, currency) : ""}</Typography.Text></Space>}>
+                title={<Space>{row ? glLabel(row.number, row.name) : ""}<Typography.Text type="secondary">{row ? formatMoney(row.balance, currency) : ""}</Typography.Text></Space>}>
             <div className="fms-toolbar"><PeriodPicker value={period} onChange={setPeriod} /></div>
             {entries.error ? <Alert type="error" showIcon title={errorMessage(entries.error)} /> : (
                 <Table<FundEntry> rowKey="id" size="small" columns={columns} dataSource={entries.data ?? []}
@@ -229,8 +255,8 @@ function TransferModal({ open, preset, data, onClose }: {
         setError(null);
     }
     const options = [
-        { value: OWNER, label: `${t("fund.owner")} · ${formatMoney(data.owner, data.currency)}` },
-        ...data.funds.filter((f) => f.active).map((f) => ({ value: f.id, label: `${f.name} · ${formatMoney(f.balance, data.currency)}` })),
+        { value: OWNER, label: `${glLabel(data.ownerNumber, t("fund.owner"))} · ${formatMoney(data.owner, data.currency)}` },
+        ...data.funds.filter((f) => f.active).map((f) => ({ value: f.id, label: `${glLabel(f.number, f.name)} · ${formatMoney(f.balance, data.currency)}` })),
     ];
     const id = (v: number | null) => (v === OWNER ? null : v);
 
@@ -266,47 +292,6 @@ function TransferModal({ open, preset, data, onClose }: {
                     <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={200} placeholder={t("fund.transfer.label.prompt")} />
                 </Form.Item>
             </Form>
-        </Modal>
-    );
-}
-
-function CategoriesModal({ fund, data, onClose }: { fund: Fund | null; data: FundsOverview; onClose: () => void }) {
-    const { message } = App.useApp();
-    const save = useFundCategories();
-    const [ids, setIds] = useState<number[]>([]);
-    const [seen, setSeen] = useState<Fund | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    if (fund && fund !== seen) {
-        setSeen(fund);
-        setIds(fund.categoryIds);
-        setError(null);
-    }
-    const taken = new Map(data.categories.filter((c) => c.fundId !== null && c.fundId !== fund?.id)
-        .map((c) => [c.id, data.funds.find((f) => f.id === c.fundId)?.name ?? ""]));
-
-    const submit = async () => {
-        if (!fund) return;
-        setError(null);
-        try {
-            await save.mutateAsync({ fundId: fund.id, categoryIds: ids });
-            void message.success(t("fund.categories.saved", fund.name));
-            onClose();
-        } catch (e) {
-            setError(errorMessage(e));
-        }
-    };
-
-    return (
-        <Modal open={fund !== null} title={t("fund.categories.title", fund?.name ?? "")} onCancel={onClose}
-               onOk={() => void submit()} okText={t("common.save")} confirmLoading={save.isPending} destroyOnHidden>
-            <Typography.Paragraph type="secondary">{t("fund.categories.text")}</Typography.Paragraph>
-            {error && <Alert type="error" showIcon style={{ marginBottom: 12 }} title={error} />}
-            <Select mode="multiple" style={{ width: "100%" }} value={ids} onChange={setIds} showSearch={{optionFilterProp: "label"}}
-                    options={data.categories.map((c) => ({
-                        value: c.id,
-                        label: taken.has(c.id) ? `${c.name} (${taken.get(c.id)})` : c.name,
-                    }))} />
-            <Typography.Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0 }}>{t("fund.categories.move")}</Typography.Paragraph>
         </Modal>
     );
 }

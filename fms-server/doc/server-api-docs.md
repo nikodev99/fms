@@ -16,6 +16,8 @@ Spring Boot 4.2 · Java 25 · PostgreSQL 17 · Spring Data JPA · JobRunr 9.1 ·
 | Payroll, loans, dashboard (V9) | Monthly payslips (draft → validated → paid outside the application), salary advances, loans with their schedule, disbursement, instalments and loans already running at the start date, instalment alerts, the dashboard. See `docs/saas/adr-007-payroll-loans-dashboard.md` |
 | Team, profile, cash count (V10) | Invitations by e-mail (owner, plan's "users" limit), roles and deactivation, everyone's security trail; profile (name, phone, password, e-mail address confirmed by link, signed-in devices with remote sign-out, own activity); notes and coins counted at a cash closing; payroll drafts always live with a confirmed validation; first payroll month prorated; dashboard by month, by role, read in aggregates. See `docs/saas/adr-008-team-profile-cash-count-dashboard.md` |
 | Employees, funds, Standard reports (V11) | Basic: employees other than drivers (owner included) paid a monthly salary, payslips prepared with the drivers'. Standard: funds (GL) — envelopes on the real cash for each provision, the salaries and each loan, filled at the validation of the daily point, used by the outflows, the rest being the owner's; complete follow-up of the loans; true profit per vehicle; drivers compared with regularity and projection; this month against last year; simple cash forecast. See `docs/saas/adr-009-employees-funds-standard-reports.md` |
+| Envelopes to the point (V12) | Salaries, Taxes and owner by default; what an envelope is owed apart from what it received (never more than received, the rest carried and alerted); commissions and their charges from each driver's own collection, a vehicle's loan from that vehicle's; payslip regularisation (withholdings to Taxes, gaps register); company taxes; daily cash split; month's plan in Basic. See `docs/saas/adr-010-envelopes-to-the-point.md` |
+| GL numbers, loan fees (V13) | 5-digit GL numbers inspired by SYSCOHADA (owner 10400, Salaries 42200, Taxes 44000, loans 162xx, provisions 198xx); the GL of a category set from its row or its drawer, system categories included (V5's lock let nothing through); fees and insurance withheld at a loan's disbursement, posted once, never added to the instalments; envelopes in Basic locked, or frozen (read only) after Standard. See `docs/saas/adr-011-gl-numbers-upfront-fees.md` |
 | Not yet | Opening entries of debts and driver deposits, PDF documents, advanced forecast (Premium), Mobile Money payouts (Standard, needs provider APIs), TOTP, GU Pay |
 
 ## Run it locally
@@ -31,7 +33,7 @@ cd fms && docker compose up -d
 
 # 3. API (dev profile by default)
 mvn -pl fms-server -am spring-boot:run
-#    Flyway V1..V11 · JobRunr creates its tables (schema jobrunr) and its 3 recurring jobs
+#    Flyway V1..V13 · JobRunr creates its tables (schema jobrunr) and its 3 recurring jobs
 #    dev: placeholder prices + demo owner · jobs dashboard http://localhost:8000/dashboard
 
 # 4. Web
@@ -183,24 +185,29 @@ Writers: `PAYROLL` = owner, accountant (they are also the only readers of the pa
 | POST | `/api/advances/repayments` `{driverId, accountId, date, amount, label}` | `TREASURY`; never more than the advance due |
 | GET | `/api/loans` · `/{id}` | totals (outstanding, overdue, due soon) · loan with its schedule |
 | POST | `/api/loans/preview` (LoanRequest) | schedule of the terms being typed, nothing recorded |
-| POST/PUT | `/api/loans` · `/{id}` `{version, lender, reference, purpose, principal, annualRate, termCount, frequency, firstDueDate, insurancePerInstalment, bankInstalment, disbursementDate, disbursementAccountId, notes, vehicleIds}` | `LOANS`; terms fixed once an instalment is paid or settled; the disbursement is posted once |
+| POST/PUT | `/api/loans` · `/{id}` `{version, lender, reference, purpose, principal, annualRate, termCount, frequency, firstDueDate, insurancePerInstalment, bankInstalment, upfrontFees, disbursementDate, disbursementAccountId, notes, vehicleIds}` | `LOANS`; terms fixed once an instalment is paid or settled; the disbursement is posted once: inflow of the principal, then outflow of `upfrontFees` (fees and insurance withheld by the bank, category `LOAN_FEES`; never added to the instalments; fixed once posted) |
 | POST | `/api/loans/instalments/{id}/pay` `{accountId, date, reference, fromOwner}` | `TREASURY`; in order; principal, interest and insurance outflows; with funds and `advanced_loans`, paid by the loan's fund, or by the owner's with `fromOwner: true` |
 | POST | `/api/loans/instalments/{id}/reverse` `{reason}` | `TREASURY_CONTROL`; latest payment first |
 | POST | `/api/loans/{id}/settle-before-start` `{upToSeq}` · `/undo-settlements` `{reason}` · `/cancel` `{reason}` | `TREASURY_CONTROL`; opening entry of a loan already running · cancel: no instalment paid, disbursement reversed |
 | GET | `/api/dashboard?month=` | one month (the current one without `month`); `sections` of the member's role (owner, accountant: all; cashier: TODAY, COLLECTIONS, ACCOUNTS; fleet manager: FLEET, VEHICLES, ALERTS), the others null; read in aggregates (GROUP BY month, category, nature, direction, vehicle); categories: six lines per side then "others", the employer cost ranked among the expenses |
 
-### Funds and Standard reports (ADR SaaS-009)
+### Envelopes and Standard reports (ADR SaaS-009, SaaS-010)
 
-Readers: owner and accountant (`FUNDS`); transfers and category links: owner (`TREASURY_CONTROL`). Each endpoint
-needs its feature (403 `feature_not_entitled` with `availableIn`), except the read of the funds: without
-`fund_accounting` it answers `enabled: false` and the history.
+Readers: owner and accountant (`FUNDS`); transfers: owner (`TREASURY_CONTROL`); category links: editors of the
+provisions (owner, accountant). Each endpoint needs its feature (403 `feature_not_entitled` with `availableIn`), except
+the read of the envelopes: without `fund_accounting` it answers `enabled: false`, the history and the month's plan.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/funds?month=yyyy-MM` | consolidated cash, `reserved` (Σ funds), `owner` (consolidated − reserved), each fund with its balance and the month's allocated / spent / transferred, `negative`, its categories; outflow categories with their fund |
-| GET | `/api/funds/{id}/entries?from=&to=` | movements: ALLOCATION (+, `basis` = text key), SPENDING (−, `transactionId`), REVERSAL (+), TRANSFER (±, `peerName` / `withOwner`) |
-| POST | `/api/funds/transfers` `{fromFundId, toFundId, amount, label}` | `fund_accounting`; null = the owner's fund; never more than the source holds (`fund.transfer.insufficient`); no money moves between accounts |
-| PUT | `/api/funds/{id}/categories` `{categoryIds}` | `fund_accounting`; outflow categories paid by this fund by default (taken from another fund if needed); not for a loan's fund |
+| GET | `/api/funds/status` | owner and accountant; `{enabled, history, frozenOn}`: open (Standard), frozen (Basic, envelopes used before: read only, latest movement on `frozenOn`) or locked (Basic, never used: `/api/funds`, entries and gaps refused with the `fund_accounting` error) |
+| GET | `/api/funds?month=yyyy-MM` | `ownerNumber` (10400), consolidated cash, `reserved` (Σ envelopes), `owner` (consolidated − reserved), `backlog` (owed, not received); each envelope (kinds PAYROLL, TAX, LOAN, PROVISION) with its GL `number` (5 digits, never changes), its balance, the month's `owed` / `allocated` / `spent` / `transferred` / `regularised`, its `backlog`, `negative`, its categories; `plan` (what to set aside this month, Standard only; empty when frozen); outflow categories with their envelope |
+| GET | `/api/funds/{id}/entries?from=&to=` | movements: ALLOCATION (+, `basis` = text key), SPENDING (−, `transactionId`), REVERSAL (+), TRANSFER (±, `peerName` / `withOwner`), WITHHOLDING (± Salaries ↔ Taxes), RELEASE (− surplus to the owner) |
+| GET | `/api/funds/day?date=` | `fund_accounting`; the day's collections per envelope: `allocated` (validated, written) and `pending` (not validated yet, simulated); per driver: commission, charges, rest |
+| GET | `/api/funds/gaps?from=yyyy-MM&to=yyyy-MM` | gaps register: per payslip and envelope, estimated, actual, gap (information only); `cancelled` for a cancelled payslip |
+| POST | `/api/funds/transfers` `{fromFundId, toFundId, amount, label}` | `fund_accounting`; null = the owner's; never more than the source holds (`fund.transfer.insufficient`); no money moves between accounts |
+| PUT | `/api/funds/rules/{ruleId}/categories` `{categoryIds}` | `fund_accounting`; outflow categories paid by this provision's envelope by default, taken from another one if needed (`/api/funds/{id}/categories` removed in V13) |
+| PUT | `/api/funds/cover/{categoryId}` `{fundId}` | `fund_accounting`; the GL that pays one category (null = the owner's, 10400); system categories included (only their GL changes) |
+| GET/POST/PUT/DELETE | `/api/company-taxes` · `/{id}` `{version, name, amount, periodicity, active, notes}` | Settings `PAYROLL` (owner, accountant); every plan; MONTHLY / QUARTERLY / YEARLY; amount per period |
 | GET | `/api/reports/vehicles?from=yyyy-MM&to=yyyy-MM` | `vehicle_profitability`; per vehicle: revenue, operating costs, repairs, salaries (driver employer cost split by collections), financial charges, profit, principal repaid, cash, margin, payback on the purchase price |
 | GET | `/api/reports/drivers?from=&to=` | `driver_comparison`; ≤ 366 days, may end in the future (projection at the current rate); rate, regularity (full ÷ worked days), days per state, rank |
 | GET | `/api/reports/comparison?month=yyyy-MM` | `period_comparison`; the month against the same month last year, year to date against last year's, 24-month series, operating categories |
@@ -263,8 +270,9 @@ fms-server/src/main/java/com/globalunderscore/fms/server
 ├── loan                LoanService (schedule, disbursement, instalments, opening entries)
 ├── dashboard           DashboardService, DashboardFigures (pure aggregations)
 ├── employee            EmployeeService (employees other than drivers, optional member link)
-├── fund                FundService (funds: share-out at the daily point and on mileage, spending through
-│                       LedgerListener, transfers, negative-fund alert), FundChoice (fund chosen for one posting)
+├── fund                FundService (envelopes: dues and share-out at the daily point and on mileage, payslip
+│                       regularisation, spending through LedgerListener, transfers, alerts, day split, month's plan),
+│                       FundChoice (envelope chosen for one posting), CompanyTaxService
 ├── report              ReportService (Standard reports, aggregates only)
 ├── subscription        FmsSubscriberResolver, ActiveVehiclesMeter, FmsFeatures (gated feature keys)
 ├── vehicle             categories now editable; threshold gated by repair_threshold
@@ -287,6 +295,8 @@ the defaults, shared with the migration). Not JPA, on purpose: gu-subscription's
 | Payroll, loans, dashboard | Stand-in compilation of the whole server; 170 unit tests (domain and server); V9 applied on PostgreSQL 16 with 28 refusals checked (`src/test/resources/db/checks/v9-safety-nets.sql`) and the V8 checks re-run; web screens checked in Chrome against a mock as owner and cashier. Not started on Spring Boot |
 | Team, profile, cash count, dashboard (V10) | Stand-in compilation of the whole server; 188 unit tests (domain and server); V10 applied on PostgreSQL 16 with its refusals checked (`src/test/resources/db/checks/v10-safety-nets.sql`) and the aggregate queries run; web checked in Chrome against a mock (owner, cashier, fleet manager; 1440 px light and dark, 390 px). Not started on Spring Boot |
 | Employees, funds, Standard reports (V11) | Stand-in compilation of the whole server; 206 unit tests (domain and server); V11 applied on PostgreSQL 16 with 31 refusals checked (`src/test/resources/db/checks/v11-safety-nets.sql`) and the report queries run; web checked in Chrome against a mock (Basic and Standard; 1440 px and 390 px). Not started on Spring Boot |
+| Envelopes to the point (V12) | Stand-in compilation of the whole server; 210 unit tests (domain and server); V12 applied on PostgreSQL 16 (database recreated V1→V12) with 22 refusals checked (`src/test/resources/db/checks/v12-safety-nets.sql`), V11 checks re-run, share-out queries run; web checked in Chrome against a mock (Basic and Standard). Not started on Spring Boot |
+| GL numbers, loan fees (V13) | Stand-in compilation of the whole server; 213 unit tests (domain and server); database recreated V1→V13 on PostgreSQL 16 with 14 refusals checked (`src/test/resources/db/checks/v13-safety-nets.sql`; the V12 checks predate the GL number and no longer run as is); web checked in Chrome against a mock. Not started on Spring Boot |
 | Migrations | V1–V5 applied on PostgreSQL 16; V5's seed function run twice (second run inserts nothing); system-category trigger, single open ITS band, allocation value check, case-insensitive unique names, file size check exercised |
 | `apps/web` | `tsc` strict, `vite build`, unit tests; settings screens checked in Chrome (1360 px and 390 px) against a mock of this API, as owner on Basic and as fleet manager on Standard |
 

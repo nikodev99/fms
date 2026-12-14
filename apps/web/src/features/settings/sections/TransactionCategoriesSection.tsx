@@ -1,11 +1,12 @@
-import { useState } from "react";
-import { Checkbox, Input, Radio, Select, Tag } from "antd";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { Checkbox, Form, Input, Radio, Select, Tag } from "antd";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { ActiveTag, ReferenceList } from "../ReferenceList";
 import { TRANSACTION_NATURES, type TransactionCategoryItem, type TransactionDirection, type TransactionNature } from "../api";
 import { Field } from "@/components/Field";
 import { CoverSelect, useEnvelopes } from "../../funds/CoverSelect";
+import { useCoverCategory } from "../../funds/api";
 import { t } from "@/i18n/t";
 
 const required = t("validation.required");
@@ -26,8 +27,13 @@ type Values = z.input<typeof schema>;
 /** Settings › Collections and finances › Transaction categories (desktop CategoriesScreen). */
 export function TransactionCategoriesSection() {
     const [direction, setDirection] = useState<TransactionDirection | "ALL">("ALL");
-    // "Paid by" (envelopes, Standard): read by the owner and the accountant; system categories included
-    const { reader } = useEnvelopes();
+    // GL (envelopes, Standard): read by the owner and the accountant; system categories included, changed from the table
+    // (without opening the drawer) or from the drawer
+    const { reader, feature } = useEnvelopes();
+    const cover = useCoverCategory();
+    const newGl = useRef(0);
+    const hasGl = (c: Pick<TransactionCategoryItem, "direction" | "nature">) =>
+        c.direction === "OUTFLOW" && c.nature !== "TRANSFER";
     return (
         <ReferenceList<TransactionCategoryItem, Values>
             section="TRANSACTION_CATEGORIES"
@@ -39,7 +45,7 @@ export function TransactionCategoriesSection() {
             updatedKey="txCategory.updated"
             labelOf={(c) => c.name}
             deletable
-            lockedReason={(c) => (c.system ? t("txCategory.system.help") : null)}
+            lockedReason={(c) => (c.system ? t(reader && hasGl(c) ? "txCategory.system.glHelp" : "txCategory.system.help") : null)}
             filter={(c) => direction === "ALL" || c.direction === direction}
             header={
                 <Radio.Group value={direction} onChange={(e) => setDirection(e.target.value)} optionType="button"
@@ -56,9 +62,8 @@ export function TransactionCategoriesSection() {
                 { title: t("txCategory.kind"), dataIndex: "system", width: 120,
                     render: (s: boolean) => (s ? <Tag>{t("txCategory.system")}</Tag> : t("txCategory.custom")) },
                 { title: t("common.status"), dataIndex: "active", width: 110, render: (a: boolean) => <ActiveTag active={a} /> },
-                ...(reader ? [{ title: t("txCategory.coveredBy"), key: "cover", width: 200,
-                    render: (_: unknown, c: TransactionCategoryItem) => (c.direction === "OUTFLOW" && c.nature !== "TRANSFER"
-                        ? <CoverSelect categoryId={c.id} /> : null) }] : []),
+                ...(reader ? [{ title: t("txCategory.gl"), key: "cover", width: 130,
+                    render: (_: unknown, c: TransactionCategoryItem) => (hasGl(c) ? <CoverSelect categoryId={c.id} /> : null) }] : []),
             ]}
             resolver={zodResolver(schema)}
             emptyValues={() => ({ name: "", direction: direction === "ALL" ? "OUTFLOW" : direction, nature: "OPERATING",
@@ -66,6 +71,21 @@ export function TransactionCategoriesSection() {
             toValues={(c) => ({ name: c.name, direction: c.direction, nature: c.nature, directEntry: c.directEntry,
                 requiresVehicle: c.requiresVehicle, active: c.active })}
             toBody={(v) => v}
+            drawerExtra={(item) => (reader && (item === null || hasGl(item)) ? (
+                <Form layout="vertical">
+                    <Form.Item label={t("txCategory.gl")} help={t(item === null ? "txCategory.gl.createHelp" : "txCategory.gl.help")}>
+                        {item === null ? <NewCategoryGl chosen={newGl} />
+                            : <CoverSelect categoryId={item.id} block />}
+                    </Form.Item>
+                </Form>
+            ) : null)}
+            afterSave={async (saved, _values) => {
+                // GL chosen while creating: applied once the category exists (outflows only)
+                const chosen = newGl.current;
+                if (chosen !== 0 && feature.entitled && hasGl(saved)) {
+                    await cover.mutateAsync({ categoryId: saved.id, fundId: chosen });
+                }
+            }}
             fields={["name", "direction", "nature", "directEntry", "requiresVehicle", "active"]}
             renderForm={({ control }, { item }) => {
                 const flowLocked = item?.used ?? false;
@@ -102,4 +122,13 @@ export function TransactionCategoriesSection() {
             }}
         />
     );
+}
+
+/** GL of a category being created: starts at the owner's each time the drawer opens, applied after the creation. */
+function NewCategoryGl({ chosen }: { chosen: RefObject<number> }) {
+    const [value, setValue] = useState(0);
+    useEffect(() => {
+        chosen.current = 0;
+    }, [chosen]);
+    return <CoverSelect categoryId={null} block value={value} onChange={(v) => { chosen.current = v; setValue(v); }} />;
 }

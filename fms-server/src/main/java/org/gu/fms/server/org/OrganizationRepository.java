@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Optional;
 
 public interface OrganizationRepository extends JpaRepository<OrganizationEntity, Long> {
+
     Optional<OrganizationEntity> findFirstByNameOrderByIdAsc(String name);
 
     /**
@@ -37,4 +38,9 @@ public interface OrganizationRepository extends JpaRepository<OrganizationEntity
     @Transactional
     @Query(value = "select fms_seed_organisation_treasury(:id)", nativeQuery = true)
     int seedTreasury(@Param("id") long id);
+
+    /** System category of the fees withheld at a loan's disbursement (V13 SQL function). Safe to call twice. */
+    @Transactional
+    @Query(value = "select fms_seed_organisation_loan_fees(:id)", nativeQuery = true)
+    int seedLoanFees(@Param("id") long id);
 }

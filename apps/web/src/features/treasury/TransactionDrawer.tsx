@@ -17,6 +17,7 @@ import { FormDrawer } from "@/components/fleet/FormDrawer";
 import { applyServerErrors } from "@/lib/forms";
 import { API_DATE_FORMAT, DATE_FORMAT, formatMoney } from "@/lib/format";
 import { t } from "@/i18n/t";
+import { glLabel, OWNER_GL } from "../funds/CoverSelect";
 
 const required = t("validation.required");
 
@@ -74,10 +75,11 @@ export function TransactionDrawer({ open, onClose }: { open: boolean; onClose: (
     const category = (categories.data ?? []).find((c) => c.id === categoryId);
     const defaultFund = funds.data?.funds.find((f) => f.id === funds.data?.categories.find((c) => c.id === categoryId)?.fundId);
     const fundOptions = useMemo(() => [
-        { value: -1, label: t("transaction.fund.default", defaultFund?.name ?? t("fund.owner")) },
-        { value: 0, label: `${t("fund.owner")} · ${formatMoney(funds.data?.owner ?? 0, funds.data?.currency ?? "XAF")}` },
+        { value: -1, label: t("transaction.fund.default", defaultFund ? glLabel(defaultFund.number, defaultFund.name)
+                : glLabel(funds.data?.ownerNumber ?? OWNER_GL, t("fund.owner"))) },
+        { value: 0, label: `${glLabel(funds.data?.ownerNumber ?? OWNER_GL, t("fund.owner"))} · ${formatMoney(funds.data?.owner ?? 0, funds.data?.currency ?? "XAF")}` },
         ...(funds.data?.funds ?? []).filter((f) => f.active && f.kind !== "LOAN")
-            .map((f) => ({ value: f.id, label: `${f.name} · ${formatMoney(f.balance, funds.data?.currency ?? "XAF")}` })),
+            .map((f) => ({ value: f.id, label: `${glLabel(f.number, f.name)} · ${formatMoney(f.balance, funds.data?.currency ?? "XAF")}` })),
     ], [funds.data, defaultFund]);
     const accountOptions = useMemo(() => (accounts.data?.accounts ?? []).filter((a) => a.active).map((a) => ({
         value: a.id, label: `${a.name} · ${formatMoney(a.balance, a.currency)}`,

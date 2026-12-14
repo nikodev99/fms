@@ -32,6 +32,12 @@ public class FundController {
         return funds.overview(month);
     }
 
+    /** Open (Standard), frozen (Basic after Standard) or locked (Basic, never used): the menu and the page. */
+    @GetMapping("/status")
+    public FundViews.FundsStatus status() {
+        return funds.status();
+    }
+
     @GetMapping("/{id}/entries")
     public List<FundViews.EntryView> entries(@PathVariable long id,
                                              @RequestParam String from, @RequestParam String to) {
@@ -41,11 +47,6 @@ public class FundController {
     @PostMapping("/transfers")
     public FundViews.FundsView transfer(@RequestBody FundViews.TransferRequest request) {
         return funds.transfer(request);
-    }
-
-    @PutMapping("/{id}/categories")
-    public FundViews.FundsView categories(@PathVariable long id, @RequestBody FundViews.CategoriesRequest request) {
-        return funds.categories(id, request.categoryIds());
     }
 
     /** Categories covered by a provision rule (Settings › Provisions), its envelope created if needed. */

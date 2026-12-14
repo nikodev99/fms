@@ -20,7 +20,9 @@ public enum SystemCategory {
     LOAN_DISBURSEMENT("LOAN_DISBURSEMENT", TransactionDirection.INFLOW, TransactionNature.FINANCING),
     LOAN_PRINCIPAL("LOAN_PRINCIPAL", TransactionDirection.OUTFLOW, TransactionNature.FINANCING),
     LOAN_INTEREST("LOAN_INTEREST", TransactionDirection.OUTFLOW, TransactionNature.FINANCIAL_CHARGE),
-    LOAN_INSURANCE("LOAN_INSURANCE", TransactionDirection.OUTFLOW, TransactionNature.FINANCIAL_CHARGE);
+    LOAN_INSURANCE("LOAN_INSURANCE", TransactionDirection.OUTFLOW, TransactionNature.FINANCIAL_CHARGE),
+    /** Frais de dossier et assurance retenus par la banque au déblocage (SaaS, ADR SaaS-011). */
+    LOAN_FEES("LOAN_FEES", TransactionDirection.OUTFLOW, TransactionNature.FINANCIAL_CHARGE);
 
     private final String code;
     private final TransactionDirection direction;

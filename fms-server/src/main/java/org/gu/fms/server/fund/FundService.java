@@ -13,10 +13,7 @@ import org.gu.fms.domain.employee.Employee;
 import org.gu.fms.domain.finance.TransactionDirection;
 import org.gu.fms.domain.finance.TransactionNature;
 import org.gu.fms.domain.finance.TransactionSource;
-import org.gu.fms.domain.fund.CompanyTax;
-import org.gu.fms.domain.fund.FundAllocator;
-import org.gu.fms.domain.fund.FundEntryKind;
-import org.gu.fms.domain.fund.FundKind;
+import org.gu.fms.domain.fund.*;
 import org.gu.fms.domain.loan.LoanStatus;
 import org.gu.fms.domain.money.CurrencyUnit;
 import org.gu.fms.domain.money.Money;
@@ -62,7 +59,7 @@ import java.util.*;
  * Envelopes ("GL", ADR SaaS-009, reviewed by ADR SaaS-010 on 12/12/2026, Standard): labels on the real cash. The money
  * stays in Cash, Mobile Money and the banks; what no envelope holds is the owner's (what he can withdraw).
  * <ul>
- *   <li>By default: Salaries, Taxes and the owner's; one per provision rule (not those that salaries, taxes, loans and
+ *   <li>By default,: Salaries, Taxes and the owner's; one per provision rule (not those that salaries, taxes, loans and
  *       the owner's income now cover), one per loan (with {@code advanced_loans}).</li>
  *   <li>What an envelope is <b>owed</b> (dues, {@link FundDueEntity}) is apart from what it <b>receives</b>: only
  *       validated collections fill them, never more than received ({@link FundAllocator}). Each commission and its
@@ -166,11 +163,36 @@ public class FundService implements LedgerListener {
 
     // ------------------------------------------------------------------ reading
 
-    /** Envelopes with their balance and the month's movements; the owner's, the consolidated cash, the month's plan. */
+    /**
+     * Access to the envelopes (ADR SaaS-011 §4): open with the feature; without it, readable and frozen if the
+     * organisation used them before (Standard then downgraded), locked otherwise.
+     */
+    public FundViews.FundsStatus status() {
+        requireRead();
+        OrganizationEntity org = organisations.current();
+        if (enabled()) {
+            return new FundViews.FundsStatus(true, true, null);
+        }
+        boolean history = funds.existsByOrganisationId(org.getId());
+        return new FundViews.FundsStatus(false, history, history ? entries.lastDate(org.getId()) : null);
+    }
+
+    /** Reading the envelopes: the feature, or envelopes left from a former Standard plan (frozen, read only). */
+    private void requireOpen(OrganizationEntity org) {
+        if (!enabled() && !funds.existsByOrganisationId(org.getId())) {
+            access.requireFeature(FmsFeatures.FUND_ACCOUNTING);
+        }
+    }
+
+    /**
+     * Envelopes with their balance and the month's movements; the owner's, the consolidated cash, the month's plan
+     * (Standard only). Without the feature, frozen: what was written under Standard, nothing shared out or spent since.
+     */
     @Transactional
     public FundViews.FundsView overview(String monthText) {
         requireRead();
         OrganizationEntity org = organisations.current();
+        requireOpen(org);
         LocalDate today = organisations.today(org);
         YearMonth month = monthText == null || monthText.isBlank() ? YearMonth.from(today)
                 : ReportService.month("month", monthText);
@@ -213,21 +235,23 @@ public class FundService implements LedgerListener {
             backlogTotal += late;
             long[] m = moves.getOrDefault(f.getId(), new long[4]);
             AllocationRule rule = f.getAllocationRuleId() == null ? null : ruleById.get(f.getAllocationRuleId());
-            rows.add(new FundViews.FundView(f.getId(), f.getKind(), f.getName(), f.isActive(),
+            rows.add(new FundViews.FundView(f.getId(), f.getKind(), f.getNumber(), f.getName(), f.isActive(),
                     f.getAllocationRuleId(), rule == null ? null : rule.basis(), rule == null ? null : rule.purpose(),
                     f.getLoanId(), balance, owedOfMonth.getOrDefault(f.getId(), 0L), m[0], m[1], m[2], m[3], late,
                     balance < 0, mapped.getOrDefault(f.getId(), List.of())));
         }
         rows.sort(Comparator.comparingInt(a -> order(a.kind())));
         long consolidated = consolidated(org);
-        return new FundViews.FundsView(enabled, loansEnabled(), month.toString(), consolidated, reserved,
-                consolidated - reserved, backlogTotal, rows, plan(org, month), outflowCategories, org.getCurrency());
+        return new FundViews.FundsView(enabled, loansEnabled(), month.toString(), FundNumbers.OWNER, consolidated,
+                reserved, consolidated - reserved, backlogTotal, rows, enabled ? plan(org, month) : List.of(),
+                outflowCategories, org.getCurrency());
     }
 
     /** Movements of an envelope over [from, to], newest first. */
     public List<FundViews.EntryView> entries(long fundId, LocalDate from, LocalDate to) {
         requireRead();
         OrganizationEntity org = organisations.current();
+        requireOpen(org);
         FundEntity fund = fund(org, fundId);
         Map<Long, String> names = names(org);
         return entries.findByOrganisationIdAndFundIdAndDateBetweenOrderByDateDescIdDesc(org.getId(), fund.getId(), from,
@@ -243,6 +267,7 @@ public class FundService implements LedgerListener {
     public List<FundViews.GapView> gaps(String fromText, String toText) {
         requireRead();
         OrganizationEntity org = organisations.current();
+        requireOpen(org);
         YearMonth from = ReportService.month("from", fromText);
         YearMonth to = ReportService.month("to", toText);
         Map<Long, String> names = names(org);
@@ -384,14 +409,14 @@ public class FundService implements LedgerListener {
             long a = allocated.getOrDefault(f.getId(), 0L);
             long p = simulated == null ? 0 : simulated.fundedTo(f.getId()).minor();
             if (f.isActive() || a != 0 || p != 0) {
-                rows.add(new FundViews.DayFund(f.getId(), f.getName(), f.getKind(), a, p));
+                rows.add(new FundViews.DayFund(f.getId(), f.getNumber(), f.getName(), f.getKind(), a, p));
             }
             allocatedTotal += a;
             pendingFunded += p;
         }
         rows.sort(Comparator.comparingInt(x -> order(x.kind())));
         long pendingReceived = simulated == null ? 0 : simulated.collections().minor();
-        rows.add(new FundViews.DayFund(null, "Propriétaire", null, Math.max(0, validatedReceived - allocatedTotal),
+        rows.add(new FundViews.DayFund(null, FundNumbers.OWNER, "Propriétaire", null, Math.max(0, validatedReceived - allocatedTotal),
                 pendingReceived - pendingFunded));
         // drivers: the validated ones with their day, the others with what their collection pays first
         Map<Long, long[]> byDriver = new LinkedHashMap<>();
@@ -559,17 +584,7 @@ public class FundService implements LedgerListener {
         return overview(null);
     }
 
-    /** Categories of outflows paid by default by an envelope (from the envelope, or from its provision rule). */
-    @Transactional
-    public FundViews.FundsView categories(long fundId, List<Long> categoryIds) {
-        requireCoverEdit();
-        OrganizationEntity org = organisations.current();
-        sync(org);
-        cover(org, fund(org, fundId), categoryIds);
-        return overview(null);
-    }
-
-    /** Same, from a provision rule (Settings › Provisions), its envelope created if needed. */
+    /** Categories of outflows paid by default by a provision's envelope (Settings › Provisions), created if needed. */
     @Transactional
     public FundViews.FundsView ruleCategories(long ruleId, List<Long> categoryIds) {
         requireCoverEdit();
@@ -725,7 +740,7 @@ public class FundService implements LedgerListener {
 
     /**
      * A payslip was validated: its withholdings go from Salaries to Taxes, the gap between what Salaries and Taxes were
-     * owed for this payee in the month and the payslip are owed again or given back to the owner, and noted in the gaps
+     * owed for this payee in the month and the payslip is owed again or given back to the owner, and noted in the gaps
      * register (information only). No effect without the feature.
      */
     @Transactional
@@ -922,6 +937,8 @@ public class FundService implements LedgerListener {
     public void sync(OrganizationEntity org) {
         Instant now = clock.instant();
         List<FundEntity> existing = funds.findByOrganisationIdOrderByIdAsc(org.getId());
+        Set<String> taken = new HashSet<>();
+        existing.forEach(f -> taken.add(f.getNumber()));
         Map<Long, FundEntity> byRule = new HashMap<>();
         Map<Long, FundEntity> byLoan = new HashMap<>();
         boolean payroll = false;
@@ -938,12 +955,13 @@ public class FundService implements LedgerListener {
             }
         }
         if (!payroll) {
-            FundEntity f = funds.saveAndFlush(new FundEntity(org.getId(), FundKind.PAYROLL, "Salaires", null, null, true,
-                    now));
+            FundEntity f = funds.saveAndFlush(new FundEntity(org.getId(), FundKind.PAYROLL,
+                    FundNumbers.next(FundKind.PAYROLL, taken), "Salaires", null, null, true, now));
             linkDelivered(org, f, PAYROLL_CATEGORIES);
         }
         if (!tax) {
-            FundEntity f = funds.saveAndFlush(new FundEntity(org.getId(), FundKind.TAX, "Taxes", null, null, true, now));
+            FundEntity f = funds.saveAndFlush(new FundEntity(org.getId(), FundKind.TAX,
+                    FundNumbers.next(FundKind.TAX, taken), "Taxes", null, null, true, now));
             linkDelivered(org, f, TAX_CATEGORIES);
         }
         for (AllocationRuleEntity r : rules.findByOrganisationIdOrderByNameAsc(org.getId())) {
@@ -953,8 +971,10 @@ public class FundService implements LedgerListener {
             FundEntity f = byRule.get(r.getId());
             String name = cut(rule.name());
             if (f == null && !computed) {
-                funds.saveAndFlush(new FundEntity(org.getId(), FundKind.PROVISION, name, r.getId(), null, rule.active(),
-                        now));
+                String number = FundNumbers.next(FundKind.PROVISION, taken);
+                taken.add(number);
+                funds.saveAndFlush(new FundEntity(org.getId(), FundKind.PROVISION, number, name, r.getId(), null,
+                        rule.active(), now));
             } else if (f != null && f.follow(name, rule.active() && !computed, now)) {
                 funds.saveAndFlush(f);
             }
@@ -965,7 +985,10 @@ public class FundService implements LedgerListener {
                 FundEntity f = byLoan.get(l.getId());
                 String name = cut("Emprunt — " + l.toDomain(org.currencyUnit(), List.of()).label());
                 if (f == null && active) {
-                    funds.saveAndFlush(new FundEntity(org.getId(), FundKind.LOAN, name, null, l.getId(), true, now));
+                    String number = FundNumbers.next(FundKind.LOAN, taken);
+                    taken.add(number);
+                    funds.saveAndFlush(new FundEntity(org.getId(), FundKind.LOAN, number, name, null, l.getId(), true,
+                            now));
                 } else if (f != null && f.follow(name, active, now)) {
                     funds.saveAndFlush(f);
                 }

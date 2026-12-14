@@ -11,6 +11,10 @@ import java.util.Optional;
 
 public interface FundEntryRepository extends JpaRepository<FundEntryEntity, Long> {
 
+    /** Date of the latest movement of the organisation's envelopes; null without any. */
+    @Query(nativeQuery = true, value = "select max(entry_date) from fund_entry where organisation_id = :org")
+    LocalDate lastDate(@Param("org") long organisationId);
+
     /** Balance per fund: [fund id, sum]. */
     @Query(nativeQuery = true, value = "select fund_id, cast(sum(amount) as bigint) from fund_entry"
             + " where organisation_id = :org group by fund_id")

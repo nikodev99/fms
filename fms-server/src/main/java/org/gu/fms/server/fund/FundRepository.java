@@ -10,6 +10,9 @@ public interface FundRepository extends JpaRepository<FundEntity, Long> {
 
     List<FundEntity> findByOrganisationIdOrderByIdAsc(Long organisationId);
 
+    /** The organisation used the envelopes (Standard) at least once: its envelopes stay readable in Basic. */
+    boolean existsByOrganisationId(Long organisationId);
+
     Optional<FundEntity> findByIdAndOrganisationId(Long id, Long organisationId);
 
     Optional<FundEntity> findFirstByOrganisationIdAndKind(Long organisationId, FundKind kind);

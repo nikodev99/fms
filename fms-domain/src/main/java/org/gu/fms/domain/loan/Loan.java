@@ -14,6 +14,9 @@ import java.util.List;
  * @param insurancePerInstalment assurance emprunteur payée avec chaque échéance (0 si aucune)
  * @param bankInstalment         montant de l'échéance indiqué par la banque, assurance comprise ; s'il diffère du
  *                               calcul, il fait foi et le taux réel (implicite) est recalculé ; null = calcul
+ * @param upfrontFees            frais de dossier et assurance retenus par la banque au déblocage (0 si aucun) : le compte
+ *                               reçoit capital − retenues, les échéances se calculent sur le capital ; ce montant n'est
+ *                               jamais ajouté aux échéances (ADR SaaS-011)
  * @param disbursementAccountId  compte qui a reçu les fonds (null si la banque a payé directement le fournisseur)
  */
 public record Loan(
@@ -29,6 +32,7 @@ public record Loan(
         LocalDate firstDueDate,
         Money insurancePerInstalment,
         Money bankInstalment,
+        Money upfrontFees,
         LocalDate disbursementDate,
         Long disbursementAccountId,
         Long disbursementTransactionId,
@@ -47,20 +51,25 @@ public record Loan(
 
     public Loan withIdentity(long newId, long newVersion) {
         return new Loan(newId, newVersion, lender, reference, purpose, principal, annualRate, termCount, frequency,
-                firstDueDate, insurancePerInstalment, bankInstalment, disbursementDate, disbursementAccountId,
+                firstDueDate, insurancePerInstalment, bankInstalment, upfrontFees, disbursementDate, disbursementAccountId,
                 disbursementTransactionId, status, cancelReason, notes, vehicleIds);
     }
 
     public Loan withDisbursementTransaction(Long transactionId) {
         return new Loan(id, version, lender, reference, purpose, principal, annualRate, termCount, frequency,
-                firstDueDate, insurancePerInstalment, bankInstalment, disbursementDate, disbursementAccountId,
+                firstDueDate, insurancePerInstalment, bankInstalment, upfrontFees, disbursementDate, disbursementAccountId,
                 transactionId, status, cancelReason, notes, vehicleIds);
     }
 
     public Loan withStatus(LoanStatus newStatus, String reason) {
         return new Loan(id, version, lender, reference, purpose, principal, annualRate, termCount, frequency,
-                firstDueDate, insurancePerInstalment, bankInstalment, disbursementDate, disbursementAccountId,
+                firstDueDate, insurancePerInstalment, bankInstalment, upfrontFees, disbursementDate, disbursementAccountId,
                 disbursementTransactionId, newStatus, reason, notes, vehicleIds);
+    }
+
+    /** Montant réellement reçu au déblocage : capital − retenues. */
+    public long receivedMinor() {
+        return principal.minor() - (upfrontFees == null ? 0 : upfrontFees.minor());
     }
 
     /** Libellé court : « BGFI · 8 000 000 » est construit par l'interface ; ici prêteur et référence. */

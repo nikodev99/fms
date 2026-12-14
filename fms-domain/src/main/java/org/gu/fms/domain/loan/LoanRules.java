@@ -24,7 +24,7 @@ public final class LoanRules {
         return new Loan(l.id(), l.version(), TextRules.normalizeSpaces(l.lender()),
                 TextRules.normalizeSpaces(l.reference()), TextRules.normalize(l.purpose()), l.principal(),
                 l.annualRate(), l.termCount(), l.frequency(), l.firstDueDate(), l.insurancePerInstalment(),
-                l.bankInstalment(), l.disbursementAccountId() == null ? null : l.disbursementDate(),
+                l.bankInstalment(), l.upfrontFees(), l.disbursementAccountId() == null ? null : l.disbursementDate(),
                 l.disbursementDate() == null ? null : l.disbursementAccountId(), l.disbursementTransactionId(),
                 l.status() == null ? LoanStatus.ACTIVE : l.status(), TextRules.normalize(l.cancelReason()),
                 TextRules.normalize(l.notes()), l.vehicleIds().stream().filter(Objects::nonNull).distinct().toList());
@@ -46,6 +46,11 @@ public final class LoanRules {
         TextRules.required(errors, "frequency", l.frequency());
         TextRules.required(errors, "firstDueDate", l.firstDueDate());
         TextRules.notNegative(errors, "insurancePerInstalment", l.insurancePerInstalment());
+        TextRules.notNegative(errors, "upfrontFees", l.upfrontFees());
+        if (l.upfrontFees() != null && l.principal() != null && l.principal().isPositive()
+                && l.upfrontFees().minor() >= l.principal().minor()) {
+            errors.add(FieldError.of("upfrontFees", "loan.upfrontFees.tooHigh"));
+        }
         if (l.bankInstalment() != null && l.principal() != null && l.termCount() != null && l.termCount() >= 1) {
             long insurance = l.insurancePerInstalment() == null ? 0 : l.insurancePerInstalment().minor();
             long annuity = l.bankInstalment().minor() - insurance;
@@ -80,9 +85,14 @@ public final class LoanRules {
                 || !Objects.equals(before.bankInstalment(), after.bankInstalment());
     }
 
-    /** Le déblocage (compte, date) change-t-il ? */
+    /** Le déblocage (compte, date, retenues) change-t-il ? */
     public static boolean disbursementChanged(Loan before, Loan after) {
         return !Objects.equals(before.disbursementAccountId(), after.disbursementAccountId())
-                || !Objects.equals(before.disbursementDate(), after.disbursementDate());
+                || !Objects.equals(before.disbursementDate(), after.disbursementDate())
+                || fees(before) != fees(after);
+    }
+
+    private static long fees(Loan l) {
+        return l.upfrontFees() == null ? 0 : l.upfrontFees().minor();
     }
 }

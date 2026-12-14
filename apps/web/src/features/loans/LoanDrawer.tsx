@@ -28,6 +28,7 @@ const schema = z.object({
     firstDueDate: z.custom<Dayjs | null>().refine((v) => v !== null && v !== undefined, required),
     insurancePerInstalment: z.number().nullable(),
     bankInstalment: z.number().nullable(),
+    upfrontFees: z.number().nullable(),
     disbursementAccountId: z.number().nullable(),
     disbursementDate: z.custom<Dayjs | null>(),
     vehicleIds: z.array(z.number()),
@@ -37,7 +38,7 @@ const schema = z.object({
 type Values = z.input<typeof schema>;
 type Valid = z.output<typeof schema>;
 const FIELDS = ["lender", "reference", "purpose", "principal", "annualRate", "termCount", "frequency", "firstDueDate",
-    "insurancePerInstalment", "bankInstalment", "disbursementAccountId", "disbursementDate", "vehicleIds", "notes"];
+    "insurancePerInstalment", "bankInstalment", "upfrontFees", "disbursementAccountId", "disbursementDate", "vehicleIds", "notes"];
 
 function request(v: Values, version?: number): LoanRequest {
     const text = (s: string) => (s.trim() === "" ? null : s.trim());
@@ -53,6 +54,7 @@ function request(v: Values, version?: number): LoanRequest {
         firstDueDate: v.firstDueDate ? v.firstDueDate.format(API_DATE_FORMAT) : null,
         insurancePerInstalment: v.insurancePerInstalment ?? 0,
         bankInstalment: v.bankInstalment,
+        upfrontFees: v.upfrontFees ?? 0,
         disbursementAccountId: v.disbursementAccountId,
         disbursementDate: v.disbursementAccountId !== null && v.disbursementDate ? v.disbursementDate.format(API_DATE_FORMAT) : null,
         notes: text(v.notes),
@@ -86,12 +88,13 @@ export function LoanDrawer({ open, loan, onClose }: { open: boolean; loan: Loan 
             lender: loan.lender, reference: loan.reference ?? "", purpose: loan.purpose ?? "", principal: loan.principal,
             annualRate: loan.annualRate, termCount: loan.termCount, frequency: loan.frequency,
             firstDueDate: dayjs(loan.firstDueDate), insurancePerInstalment: loan.insurancePerInstalment,
-            bankInstalment: loan.bankInstalment, disbursementAccountId: loan.disbursementAccountId,
+            bankInstalment: loan.bankInstalment, upfrontFees: loan.upfrontFees || null,
+            disbursementAccountId: loan.disbursementAccountId,
             disbursementDate: loan.disbursementDate ? dayjs(loan.disbursementDate) : null, vehicleIds: loan.vehicleIds,
             notes: loan.notes ?? "",
         } : {
             lender: "", reference: "", purpose: "", principal: null, annualRate: null, termCount: null, frequency: "MONTHLY",
-            firstDueDate: null, insurancePerInstalment: null, bankInstalment: null, disbursementAccountId: null,
+            firstDueDate: null, insurancePerInstalment: null, bankInstalment: null, upfrontFees: null, disbursementAccountId: null,
             disbursementDate: dayjs(), vehicleIds: [], notes: "",
         });
     }, [open, loan]);
@@ -99,7 +102,7 @@ export function LoanDrawer({ open, loan, onClose }: { open: boolean; loan: Loan 
     // Schedule computed by the server while the terms are typed (debounced).
     const key = JSON.stringify([watched.principal, watched.annualRate, watched.termCount, watched.frequency,
         watched.firstDueDate ? (watched.firstDueDate as Dayjs).format(API_DATE_FORMAT) : null,
-        watched.insurancePerInstalment, watched.bankInstalment]);
+        watched.insurancePerInstalment, watched.bankInstalment, watched.upfrontFees]);
     useEffect(() => {
         if (!open) return;
         const v = form.getValues();
@@ -198,8 +201,13 @@ export function LoanDrawer({ open, loan, onClose }: { open: boolean; loan: Loan 
             <Alert type={preview ? "success" : "info"} showIcon style={{ marginBottom: 16 }}
                    title={preview ? t("loan.preview", money(preview.annuity), money(preview.insurance), money(preview.instalment),
                        money(preview.lastInstalment), money(preview.totalInterest)) : t("loan.preview.incomplete")}
-                   description={preview?.impliedRate != null
-                       ? t("loan.preview.implied", preview.impliedRate.toLocaleString("fr-FR", { maximumFractionDigits: 2 })) : undefined} />
+                   description={preview && (preview.impliedRate != null || preview.upfrontFees > 0) ? (
+                       <>
+                           {preview.upfrontFees > 0 && <div>{t("loan.preview.received", money(preview.received), money(preview.upfrontFees))}</div>}
+                           {preview.impliedRate != null
+                               && <div>{t("loan.preview.implied", preview.impliedRate.toLocaleString("fr-FR", { maximumFractionDigits: 2 }))}</div>}
+                       </>
+                   ) : undefined} />
             <Divider titlePlacement="start">{t("loan.section.vehicles")}</Divider>
             <Field control={form.control} name="vehicleIds" label={t("loan.vehicles")} help={t("loan.vehicles.help")}>
                 {(f) => <Select id="vehicleIds" mode="multiple" allowClear showSearch={{ optionFilterProp: "label" }} value={f.value}
@@ -221,6 +229,11 @@ export function LoanDrawer({ open, loan, onClose }: { open: boolean; loan: Loan 
                         {(f) => <DatePicker id="disbursementDate" value={f.value ?? null} onChange={(d) => f.onChange(d)}
                                             format={DATE_FORMAT} style={{ width: "100%" }} disabled={disbursed || watched.disbursementAccountId == null}
                                             disabledDate={(d) => d.isAfter(dayjs(), "day")} />}
+                    </Field>
+                </Col>
+                <Col span={12}>
+                    <Field control={form.control} name="upfrontFees" label={t("loan.upfrontFees")} help={t("loan.upfrontFees.help")}>
+                        {(f) => <MoneyInput id="upfrontFees" value={f.value} onChange={f.onChange} onBlur={f.onBlur} disabled={disbursed} />}
                     </Field>
                 </Col>
                 <Col span={24}>

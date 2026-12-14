@@ -149,8 +149,9 @@ public class LoanService implements ReversalHandler {
         List<SchedulePreview.Line> lines = result.lines().stream().map(l -> new SchedulePreview.Line(l.seq(),
                 l.dueDate(), l.principal(), l.interest(), l.insurance(), l.total(), l.balanceAfter())).toList();
         long insurance = loan.insurancePerInstalment() == null ? 0 : loan.insurancePerInstalment().minor();
-        return new SchedulePreview(result.annuity(), insurance, result.annuity() + insurance,
-                lines.get(lines.size() - 1).total(), result.totalInterest(), result.totalInsurance(),
+        long fees = loan.upfrontFees() == null ? 0 : loan.upfrontFees().minor();
+        return new SchedulePreview(fees, loan.receivedMinor(), result.annuity(), insurance, result.annuity() + insurance,
+                lines.getLast().total(), result.totalInterest(), result.totalInsurance(),
                 result.totalPaid(), result.bankOverride() ? result.annualRatePercent() : null, lines,
                 org.getCurrency());
     }
@@ -256,7 +257,11 @@ public class LoanService implements ReversalHandler {
         instalments.saveAllAndFlush(rows);
     }
 
-    /** Funds received on an account: inflow "Loan received" (financing) at the disbursement date, once. */
+    /**
+     * Funds received on an account, once, at the disbursement date: inflow "Loan received" (financing) of the whole
+     * principal, then the outflow of the fees and insurance withheld by the bank (financial charge), if any — the
+     * account ends up with principal − fees, and the debt stays the principal (ADR SaaS-011).
+     */
     private void postDisbursement(OrganizationEntity org, LoanEntity e, Loan loan) {
         if (loan.disbursementAccountId() == null || e.getDisbursementTransactionId() != null) {
             return;
@@ -266,12 +271,20 @@ public class LoanService implements ReversalHandler {
                 loan.disbursementAccountId(), loan.principal(), singleVehicle(loan), null,
                 "Déblocage — " + loan.label(), loan.reference(), TransactionSource.LOAN_DISBURSEMENT, e.getId(), null,
                 null, null));
-        e.linkDisbursement(t.getId(), clock.instant());
+        Long fees = null;
+        if (loan.upfrontFees() != null && loan.upfrontFees().isPositive()) {
+            fees = ledger.post(org, new FinancialTransaction(null, 0, loan.disbursementDate(), null,
+                    TransactionDirection.OUTFLOW, ledger.system(org, SystemCategory.LOAN_FEES).getId(), null,
+                    loan.disbursementAccountId(), loan.upfrontFees(), singleVehicle(loan), null,
+                    "Frais et assurance retenus au déblocage — " + loan.label(), loan.reference(),
+                    TransactionSource.LOAN_DISBURSEMENT, e.getId(), null, null, null)).getId();
+        }
+        e.linkDisbursement(t.getId(), fees, clock.instant());
         loans.saveAndFlush(e);
     }
 
     private static Long singleVehicle(Loan loan) {
-        return loan.vehicleIds().size() == 1 ? loan.vehicleIds().get(0) : null;
+        return loan.vehicleIds().size() == 1 ? loan.vehicleIds().getFirst() : null;
     }
 
     // ------------------------------------------------------------------ instalments
@@ -300,7 +313,7 @@ public class LoanService implements ReversalHandler {
         String reference = TextRules.normalizeSpaces(r.reference());
         Long vehicle = singleVehicle(loan);
         // funds (advanced loans): paid by the loan's fund, or by the owners when he says so — never by another
-        Long fund = Boolean.TRUE.equals(r.fromOwner()) ? Long.valueOf(FundChoice.OWNER) : null;
+        Long fund = Boolean.TRUE.equals(r.fromOwner()) ? FundChoice.OWNER : null;
         Long principalTx = FundChoice.with(fund, () -> post(org, SystemCategory.LOAN_PRINCIPAL, i.principal(), r,
                 vehicle, label, reference, i));
         Long interestTx = FundChoice.with(fund, () -> post(org, SystemCategory.LOAN_INTEREST, i.interest(), r,
@@ -458,7 +471,7 @@ public class LoanService implements ReversalHandler {
         if (settled.isEmpty()) {
             throw ValidationException.of(FieldError.of(null, "loan.settle.nothingToUndo"));
         }
-        int first = settled.get(0).getSeq();
+        int first = settled.getFirst().getSeq();
         if (all.stream().anyMatch(o -> o.getStatus() == InstalmentStatus.PAID && o.getSeq() > first)) {
             throw ValidationException.of(FieldError.of(null, "loan.settle.paidAfter"));
         }
@@ -490,6 +503,9 @@ public class LoanService implements ReversalHandler {
         if (all.stream().anyMatch(i -> i.getStatus() == InstalmentStatus.PAID
                 || i.getStatus() == InstalmentStatus.SETTLED_BEFORE_START)) {
             throw ValidationException.of(FieldError.of(null, "loan.cancelHasPayments"));
+        }
+        if (loanEntity.getFeesTransactionId() != null) {
+            ledger.reverse(org, loanEntity.getFeesTransactionId(), reason, organisations.today(org));
         }
         if (loanEntity.getDisbursementTransactionId() != null) {
             ledger.reverse(org, loanEntity.getDisbursementTransactionId(), reason, organisations.today(org));
@@ -568,7 +584,7 @@ public class LoanService implements ReversalHandler {
                 }
             }
         }
-        LoanInstalment first = schedule.isEmpty() ? null : schedule.get(0);
+        LoanInstalment first = schedule.isEmpty() ? null : schedule.getFirst();
         BigDecimal implied = null;
         if (loan.bankInstalment() != null) {
             try {
@@ -581,9 +597,9 @@ public class LoanService implements ReversalHandler {
         return new LoanView(loan.id(), e.getVersion(), loan.lender(), loan.reference(), loan.purpose(), loan.label(),
                 loan.principal().minor(), loan.annualRate().value(), loan.termCount(), loan.frequency(),
                 loan.firstDueDate(), loan.insurancePerInstalment().minor(), Inputs.minor(loan.bankInstalment()),
-                loan.disbursementDate(), loan.disbursementAccountId(),
+                loan.upfrontFees().minor(), loan.receivedMinor(), loan.disbursementDate(), loan.disbursementAccountId(),
                 loan.disbursementAccountId() == null ? null : c.names().account(loan.disbursementAccountId()),
-                loan.disbursementTransactionId(), loan.status(), loan.cancelReason(), loan.notes(), vehicleIds,
+                loan.disbursementTransactionId(), e.getFeesTransactionId(), loan.status(), loan.cancelReason(), loan.notes(), vehicleIds,
                 vehicleIds.stream().map(v -> c.registrations().getOrDefault(v, "#" + v)).toList(), annuity,
                 first == null ? 0 : first.total().minor(), implied, interest, insurance, paid, settled, due, overdue,
                 overdueAmount, outstanding(loan.status(), loan.principal().minor(), schedule),
@@ -608,7 +624,8 @@ public class LoanService implements ReversalHandler {
                 r.reference(), r.purpose(), Inputs.money(r.principal(), currency),
                 Inputs.percent("annualRate", r.annualRate()), r.termCount(), r.frequency(), r.firstDueDate(),
                 Money.of(r.insurancePerInstalment() == null ? 0 : r.insurancePerInstalment(), currency),
-                Inputs.money(r.bankInstalment(), currency), r.disbursementDate(), r.disbursementAccountId(),
+                Inputs.money(r.bankInstalment(), currency),
+                Money.of(r.upfrontFees() == null ? 0 : r.upfrontFees(), currency), r.disbursementDate(), r.disbursementAccountId(),
                 before == null ? null : before.disbursementTransactionId(),
                 before == null ? LoanStatus.ACTIVE : before.status(), before == null ? null : before.cancelReason(),
                 r.notes(), r.vehicleIds());
@@ -655,6 +672,7 @@ public class LoanService implements ReversalHandler {
         m.put("firstDueDate", l.firstDueDate() == null ? null : l.firstDueDate().toString());
         m.put("insurance", l.insurancePerInstalment() == null ? 0 : l.insurancePerInstalment().minor());
         m.put("bankInstalment", Inputs.minor(l.bankInstalment()));
+        m.put("upfrontFees", l.upfrontFees() == null ? 0 : l.upfrontFees().minor());
         m.put("disbursementAccountId", l.disbursementAccountId());
         m.put("vehicleIds", l.vehicleIds());
         return m;

@@ -13,7 +13,7 @@ import org.gu.fms.domain.fund.FundKind;
 
 import java.time.Instant;
 
-/** A fund (GL): an envelope earmarked on the real cash (ADR SaaS-009). Kind and link never change. */
+/** A fund (GL): an envelope earmarked on the real cash (ADR SaaS-009). Kind, link and number never change. */
 @Entity
 @Table(name = "fund")
 public class FundEntity {
@@ -31,6 +31,10 @@ public class FundEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10, updatable = false)
     private FundKind kind;
+
+    /** GL number, 5 digits (ADR SaaS-011, {@link org.gu.fms.domain.fund.FundNumbers}). */
+    @Column(nullable = false, length = 5, updatable = false)
+    private String number;
 
     @Column(nullable = false, length = 80)
     private String name;
@@ -53,10 +57,11 @@ public class FundEntity {
     protected FundEntity() {
     }
 
-    public FundEntity(long organisationId, FundKind kind, String name, Long allocationRuleId, Long loanId,
-                      boolean active, Instant now) {
+    public FundEntity(long organisationId, FundKind kind, String number, String name, Long allocationRuleId,
+                      Long loanId, boolean active, Instant now) {
         this.organisationId = organisationId;
         this.kind = kind;
+        this.number = number;
         this.name = name;
         this.allocationRuleId = allocationRuleId;
         this.loanId = loanId;
@@ -83,6 +88,8 @@ public class FundEntity {
     public long getVersion() { return version; }
 
     public FundKind getKind() { return kind; }
+
+    public String getNumber() { return number; }
 
     public String getName() { return name; }
 

@@ -5,6 +5,7 @@ import jakarta.inject.Singleton;
 import org.gu.fms.desktop.features.finance.AccountRepository;
 import org.gu.fms.desktop.features.finance.CategoryRepository;
 import org.gu.fms.desktop.features.finance.Ledger;
+import org.gu.fms.desktop.features.settings.OperationsService;
 import org.gu.fms.desktop.features.vehicle.VehicleRepository;
 import org.gu.fms.desktop.platform.audit.AuditAction;
 import org.gu.fms.desktop.platform.audit.AuditLog;
@@ -35,12 +36,15 @@ import java.util.Objects;
  * Emprunts (instructions §7) : tableau d'amortissement, déblocage des fonds, paiement des échéances.
  *
  * <ul>
- *   <li>tant qu'aucune échéance n'est payée, les conditions se corrigent et le tableau est recalculé ;</li>
+ *   <li>tant qu'aucune échéance n'est payée, les conditions se corrigent et le tableau sont recalculé ;</li>
  *   <li>une échéance payée produit trois sorties liées : capital (financement), intérêts et assurance (charges
  *       financières) — le capital remboursé n'est jamais une charge d'exploitation ;</li>
  *   <li>les échéances se paient dans l'ordre ; un paiement se contre-passe (le dernier d'abord), l'échéance redevient
  *       à payer ;</li>
- *   <li>un emprunt sans échéance payée s'annule avec un motif : le déblocage est contre-passé.</li>
+ *   <li>un emprunt sans échéance payée s'annule avec un motif : le déblocage est contre-passé ;</li>
+ *   <li>emprunt déjà en cours à la date de démarrage : fonds débloqués avant (aucun compte de déblocage, ils sont
+ *       dans les soldes d'ouverture) ; les échéances payées avant le démarrage se reprennent « réglées avant le
+ *       démarrage », sans transaction.</li>
  * </ul>
  */
 @Singleton
@@ -59,11 +63,14 @@ public final class LoanService implements CrudService<Loan> {
     private final AuditLog audit;
     private final Formats formats;
     private final AppSettings settings;
+    private final OperationsService operations;
 
     @Inject
     public LoanService(LoanRepository loans, LoanInstalmentRepository instalments, VehicleRepository vehicles,
                        AccountRepository accounts, CategoryRepository categories, Ledger ledger, TransactionManager tx,
-                       AuditLog audit, Formats formats, AppSettings settings, UserSession session) {
+                       AuditLog audit, Formats formats, AppSettings settings, UserSession session,
+                       OperationsService operations) {
+        this.operations = operations;
         this.session = session;
         this.loans = loans;
         this.instalments = instalments;
@@ -114,6 +121,13 @@ public final class LoanService implements CrudService<Loan> {
             if (loan.disbursementAccountId() != null && accounts.findById(loan.disbursementAccountId()).isEmpty()) {
                 errors.add(FieldError.of("disbursementAccountId", "loan.accountUnknown"));
             }
+            LocalDate start = operations.load().startDate();
+            boolean notPosted = before == null || before.disbursementTransactionId() == null;
+            if (notPosted && start != null && loan.disbursementAccountId() != null && loan.disbursementDate() != null
+                    && loan.disbursementDate().isBefore(start)) {
+                errors.add(FieldError.of("disbursementAccountId", "loan.disbursementBeforeStart",
+                        formats.date(start)));
+            }
             if (before != null) {
                 checkChange(before, loan, errors);
             }
@@ -148,7 +162,7 @@ public final class LoanService implements CrudService<Loan> {
     private Loan update(Loan before, Loan loan) {
         Loan ready = new Loan(loan.id(), loan.version(), loan.lender(), loan.reference(), loan.purpose(),
                 loan.principal(), loan.annualRate(), loan.termCount(), loan.frequency(), loan.firstDueDate(),
-                loan.insurancePerInstalment(), loan.bankInstalment(), loan.disbursementDate(),
+                loan.insurancePerInstalment(), loan.bankInstalment(), loan.upfrontFees(), loan.disbursementDate(),
                 loan.disbursementAccountId(), before.disbursementTransactionId(), before.status(),
                 before.cancelReason(), loan.notes(), loan.vehicleIds());
         long version = loans.update(ready);
@@ -285,6 +299,92 @@ public final class LoanService implements CrudService<Loan> {
         });
     }
 
+    // ---- Reprise d'un emprunt déjà en cours à la date de démarrage --------------------------------------------------
+
+    /** Échéances encore à payer et dues avant la date de démarrage (candidates à la reprise). */
+    public List<LoanInstalment> settleable(long loanId) {
+        LocalDate start = operations.load().startDate();
+        if (start == null) {
+            return List.of();
+        }
+        return instalments.findByLoan(loanId).stream()
+                .filter(i -> i.status() == InstalmentStatus.DUE && i.dueDate().isBefore(start)).toList();
+    }
+
+    /**
+     * Reprise d'ouverture (propriétaire) : les échéances à payer jusqu'à la n° {@code upToSeq} ont été réglées avant
+     * la date de démarrage. Aucune transaction : l'argent est sorti avant le démarrage. Toutes doivent être dues
+     * avant la date de démarrage. Renvoie le nombre d'échéances reprises.
+     */
+    public int settleBeforeStart(long loanId, int upToSeq) {
+        session.requireOwner();
+        LocalDate start = operations.load().startDate();
+        if (start == null) {
+            throw ValidationException.of(FieldError.of(null, "opening.noStartDate"));
+        }
+        return tx.inTransaction(c -> {
+            Loan loan = loans.findById(loanId).orElseThrow();
+            if (loan.status() != LoanStatus.ACTIVE) {
+                throw ValidationException.of(FieldError.of(null, "loan.closedLocked"));
+            }
+            List<LoanInstalment> chosen = instalments.findByLoan(loanId).stream()
+                    .filter(i -> i.seq() <= upToSeq && i.status() == InstalmentStatus.DUE).toList();
+            if (chosen.isEmpty()) {
+                throw ValidationException.of(FieldError.of(null, "loan.settle.none"));
+            }
+            for (LoanInstalment i : chosen) {
+                if (!i.dueDate().isBefore(start)) {
+                    throw ValidationException.of(FieldError.of(null, "loan.settle.notBeforeStart", i.seq(),
+                            formats.date(i.dueDate()), formats.date(start)));
+                }
+            }
+            for (LoanInstalment i : chosen) {
+                instalments.update(i.settledBeforeStart());
+            }
+            audit.event("loan_instalment", loanId, AuditAction.UPDATE, Map.of("loan", loanId,
+                    "settledBeforeStart", chosen.stream().map(LoanInstalment::seq).toList()), null);
+            boolean allSettled = instalments.findByLoan(loanId).stream()
+                    .noneMatch(o -> o.status() == InstalmentStatus.DUE);
+            if (allSettled) {
+                loans.update(loan.withStatus(LoanStatus.REPAID, null));
+            }
+            return chosen.size();
+        });
+    }
+
+    /**
+     * Annule la reprise des échéances réglées avant le démarrage (propriétaire, motif) : elles redeviennent à payer.
+     * Refusé si une échéance suivante a été payée dans FMS (contre-passer d'abord ce paiement).
+     */
+    public int undoSettlements(long loanId, String reason) {
+        session.requireOwner();
+        String text = TextRules.normalize(reason);
+        if (text == null) {
+            throw ValidationException.of(FieldError.of("reason", "transaction.reversal.reasonRequired"));
+        }
+        return tx.inTransaction(c -> {
+            Loan loan = loans.findById(loanId).orElseThrow();
+            List<LoanInstalment> schedule = instalments.findByLoan(loanId);
+            List<LoanInstalment> settled = schedule.stream().filter(LoanInstalment::isSettledBeforeStart).toList();
+            if (settled.isEmpty()) {
+                throw ValidationException.of(FieldError.of(null, "loan.settle.nothingToUndo"));
+            }
+            int first = settled.get(0).seq();
+            if (schedule.stream().anyMatch(o -> o.isPaid() && o.seq() > first)) {
+                throw ValidationException.of(FieldError.of(null, "loan.settle.paidAfter"));
+            }
+            for (LoanInstalment i : settled) {
+                instalments.update(i.unpaid());
+            }
+            if (loan.status() == LoanStatus.REPAID) {
+                loans.update(loan.withStatus(LoanStatus.ACTIVE, null));
+            }
+            audit.event("loan_instalment", loanId, AuditAction.REVERSE, Map.of("loan", loanId,
+                    "settledBeforeStart", settled.stream().map(LoanInstalment::seq).toList()), text);
+            return settled.size();
+        });
+    }
+
     /** Annule un emprunt saisi par erreur ou jamais débloqué : aucune échéance ne doit être payée. */
     public Loan cancel(long loanId, String reason) {
         session.requireOwner();
@@ -316,7 +416,8 @@ public final class LoanService implements CrudService<Loan> {
         if (loan.status() != LoanStatus.ACTIVE) {
             return zero;
         }
-        long paidPrincipal = schedule.stream().filter(LoanInstalment::isPaid).mapToLong(i -> i.principal().minor()).sum();
+        long paidPrincipal = schedule.stream().filter(LoanInstalment::isSettled).mapToLong(i -> i.principal().minor())
+                .sum();
         return Money.of(loan.principal().minor() - paidPrincipal, zero.currency());
     }
 

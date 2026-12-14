@@ -48,7 +48,7 @@ public final class LoanRepository extends JdbcRepository<Loan> {
                     row.percent("annual_rate_bp"), row.intOrNull("term_count"),
                     row.enumValue("frequency", LoanFrequency.class), row.localDate("first_due_date"),
                     row.money("insurance_per_instalment", settings.currency()),
-                    row.money("bank_instalment", settings.currency()), row.localDate("disbursement_date"),
+                    row.money("bank_instalment", settings.currency()), null, row.localDate("disbursement_date"),
                     row.longOrNull("disbursement_account_id"), row.longOrNull("disbursement_transaction_id"),
                     row.enumValue("status", LoanStatus.class), row.string("cancel_reason"), row.string("notes"),
                     vehicles);

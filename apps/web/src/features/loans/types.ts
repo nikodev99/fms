@@ -37,10 +37,15 @@ export interface Loan {
     firstDueDate: string;
     insurancePerInstalment: number;
     bankInstalment: number | null;
+    /** Fees and insurance withheld by the bank at disbursement, once; never added to the instalments. */
+    upfrontFees: number;
+    /** principal − upfrontFees: what the account received. */
+    received: number;
     disbursementDate: string | null;
     disbursementAccountId: number | null;
     disbursementAccountName: string | null;
     disbursementTransactionId: number | null;
+    feesTransactionId: number | null;
     status: LoanStatus;
     cancelReason: string | null;
     notes: string | null;
@@ -90,6 +95,7 @@ export interface LoanRequest {
     firstDueDate: string | null;
     insurancePerInstalment: number | null;
     bankInstalment: number | null;
+    upfrontFees: number | null;
     disbursementDate: string | null;
     disbursementAccountId: number | null;
     notes: string | null;
@@ -97,6 +103,9 @@ export interface LoanRequest {
 }
 
 export interface SchedulePreview {
+    upfrontFees: number;
+    /** principal − upfrontFees. */
+    received: number;
     annuity: number;
     insurance: number;
     instalment: number;
